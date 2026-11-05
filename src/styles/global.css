@@ -1,0 +1,94 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg: #fbfbfc;
+  --surface: #ffffff;
+  --surface-2: #f4f4f6;
+  --border: #e7e7eb;
+  --border-strong: #d5d5db;
+  --fg: #121216;
+  --muted: #62666f;
+  --subtle: #9a9ea6;
+  --accent: #5e6ad2;
+  --accent-fg: #ffffff;
+  --ring: rgb(94 106 210 / 0.35);
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #08080a;
+  --surface: #0f0f12;
+  --surface-2: #16161a;
+  --border: #1f1f25;
+  --border-strong: #2c2c34;
+  --fg: #ececf0;
+  --muted: #8b8f99;
+  --subtle: #5a5e68;
+  --accent: #8b93ff;
+  --accent-fg: #0b0b10;
+  --ring: rgb(139 147 255 / 0.35);
+  color-scheme: dark;
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-ring: var(--ring);
+}
+
+html {
+  background: var(--bg);
+  color: var(--fg);
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  background: var(--bg);
+  min-height: 100dvh;
+}
+
+::selection {
+  background: var(--ring);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.avatar {
+  background: hsl(var(--h) 70% 55% / 0.14);
+  color: hsl(var(--h) 65% 38%);
+}
+.dark .avatar {
+  background: hsl(var(--h) 70% 55% / 0.16);
+  color: hsl(var(--h) 75% 64%);
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
