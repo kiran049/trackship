@@ -6,6 +6,7 @@ const COLORS: Record<string, string> = {
   greenhouse: '#14b8a6',
   lever: '#0ea5e9',
   ashby: '#a855f7',
+  workday: '#f97316',
 };
 
 export const sourceColor = (id: string) => COLORS[id] ?? '#8b8f99';

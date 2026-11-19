@@ -1,16 +1,16 @@
-// Shared plumbing for public ATS job-board APIs (Greenhouse, Lever, Ashby).
+// Shared plumbing for public ATS job boards (Greenhouse, Lever, Ashby, Workday).
 
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { mapLimit } from '../../http.ts';
 import type { RawListing, Source, SourceContext } from '../../types.ts';
 
-export type AtsKind = 'greenhouse' | 'lever' | 'ashby';
+export type AtsKind = 'greenhouse' | 'lever' | 'ashby' | 'workday';
 
 export interface WatchedCompany {
   name: string;
   ats: AtsKind;
-  /** Board token / slug, e.g. boards.greenhouse.io/<token>. */
+  /** Board token / slug, e.g. boards.greenhouse.io/<token>; for Workday, the career site URL. */
   token: string;
 }
 
@@ -38,6 +38,8 @@ export function isTechInternship(title: string, typeHint?: string | null): boole
 export function atsSource(opts: {
   id: AtsKind;
   label: string;
+  /** Boards fetched at once (default 4). */
+  concurrency?: number;
   fetchBoard: (ctx: SourceContext, company: WatchedCompany) => Promise<RawListing[]>;
 }): Source {
   return {
@@ -48,7 +50,7 @@ export function atsSource(opts: {
     async fetch(ctx) {
       const companies = loadCompanies().filter((c) => c.ats === opts.id);
       const failed: string[] = [];
-      const results = await mapLimit(companies, 4, async (c) => {
+      const results = await mapLimit(companies, opts.concurrency ?? 4, async (c) => {
         try {
           return await opts.fetchBoard(ctx, c);
         } catch (e) {

@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { CATEGORIES, type Listing, type Region } from '../../ingest/types.ts';
+import { CATEGORIES, type Listing } from '../../ingest/types.ts';
 import { useFeed } from '../lib/feed.ts';
 import {
   DEFAULT_FILTERS,
@@ -12,9 +12,11 @@ import {
   isDefault,
   isNew,
   termsOf,
+  UNSPECIFIED_REGION,
   type Filters,
   type Mine,
   type Posted,
+  type RegionFilter,
   type Sort,
   type UserStatus,
 } from '../lib/filters.ts';
@@ -28,7 +30,13 @@ import { ListingRow, ROW_GRID } from './ListingRow.tsx';
 import { TrackerView } from './Tracker.tsx';
 
 const PAGE = 80;
-const REGIONS: Region[] = ['US', 'Canada', 'Remote', 'Other'];
+const REGIONS: { value: RegionFilter; label: string }[] = [
+  { value: 'US', label: 'US' },
+  { value: 'Canada', label: 'Canada' },
+  { value: 'Remote', label: 'Remote' },
+  { value: 'Other', label: 'Other' },
+  { value: UNSPECIFIED_REGION, label: 'Not listed' },
+];
 
 type Tab = 'listings' | 'tracker';
 
@@ -304,8 +312,8 @@ export default function App({ feedUrl }: { feedUrl: string }) {
                 label="Location"
                 allLabel="Anywhere"
                 selected={filters.regions}
-                onChange={(regions) => set({ regions: regions as Region[] })}
-                options={REGIONS.map((r) => ({ value: r, label: r, count: counts.regions.get(r) ?? 0 }))}
+                onChange={(regions) => set({ regions: regions as RegionFilter[] })}
+                options={REGIONS.map((r) => ({ ...r, count: counts.regions.get(r.value) ?? 0 }))}
               />
               <MultiSelect
                 label="Source"

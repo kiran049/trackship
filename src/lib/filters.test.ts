@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Listing } from '../../ingest/types.ts';
-import { DEFAULT_FILTERS, applyFilters, facetCounts, filtersFromSearch, filtersToSearch, index, type Filters } from './filters.ts';
+import { DEFAULT_FILTERS, UNSPECIFIED_REGION, applyFilters, facetCounts, filtersFromSearch, filtersToSearch, index, type Filters } from './filters.ts';
 
 const NOW = Date.parse('2026-11-04T12:00:00Z');
 
@@ -71,5 +71,28 @@ describe('URL round trip', () => {
     const s = filtersToSearch(f);
     expect(s).toBe('?q=ml&cat=all&region=US,Remote&posted=3d&closed=1&list=saved');
     expect(filtersFromSearch(s)).toEqual(f);
+  });
+});
+
+describe('listings with no location', () => {
+  const withUnlisted = index([
+    L({ id: 'us', regions: ['US'] }),
+    L({ id: 'ca', locations: ['Toronto, ON'], regions: ['Canada'] }),
+    L({ id: 'none', locations: [], regions: [] }),
+  ]);
+  const ids = (regions: Filters['regions']) =>
+    applyFilters(withUnlisted, { ...DEFAULT_FILTERS, regions }, {}, NOW).map((l) => l.id).sort();
+
+  it('can be kept alongside a region, or shown on their own', () => {
+    expect(ids(['US'])).toEqual(['us']);
+    expect(ids(['US', UNSPECIFIED_REGION])).toEqual(['none', 'us']);
+    expect(ids([UNSPECIFIED_REGION])).toEqual(['none']);
+    expect(ids([])).toEqual(['ca', 'none', 'us']);
+  });
+
+  it('are counted under the "not listed" option and round-trip through the URL', () => {
+    expect(facetCounts(withUnlisted, DEFAULT_FILTERS, 'regions', {}, NOW).get(UNSPECIFIED_REGION)).toBe(1);
+    const f = { ...DEFAULT_FILTERS, regions: ['US', UNSPECIFIED_REGION] as Filters['regions'] };
+    expect(filtersFromSearch(filtersToSearch(f)).regions).toEqual(['US', UNSPECIFIED_REGION]);
   });
 });

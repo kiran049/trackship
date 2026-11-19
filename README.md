@@ -7,6 +7,7 @@ One fast, filterable feed of software-engineering internships, aggregated from:
 | **Simplify** | `listings.json` from [SimplifyJobs/Summer2027-Internships](https://github.com/SimplifyJobs/Summer2027-Internships) (`dev` branch) | Primary. Includes Summer **and** Off-Season roles (same file, different `terms`). |
 | **vanshb03** | `listings.json` from [vanshb03/Summer2027-Internships](https://github.com/vanshb03/Summer2027-Internships) (`dev`) | Same format; URLs are `go.vansh.nyc` shortlinks, resolved once and cached. |
 | **Greenhouse / Lever / Ashby** | Public job-board APIs for a watchlist in [`ingest/config/companies.json`](ingest/config/companies.json) | Filtered to technical intern/co-op titles. |
+| **Workday** | Employers' public career sites (the JSON their own search page uses), same watchlist | Intern postings only, via each site's intern job-type filter when it has one. Every 3 h, one site at a time. |
 | **Discord** | northern.dev `#swe-intern`, read by a bot over REST | Optional; skipped when no token is configured. |
 
 Everything is normalized into one schema, deduplicated across sources, and served by a small Node server that also refreshes the data on a timer. No database, no cron.
@@ -89,7 +90,7 @@ ingest/
     index.ts             registry (priority order)
     simplify-format.ts   parser shared by Simplify + vanshb03
     simplify.ts  vansh.ts
-    ats/                 greenhouse.ts lever.ts ashby.ts common.ts
+    ats/                 greenhouse.ts lever.ts ashby.ts workday.ts common.ts
     discord/             client.ts (REST) parser.ts (tolerant) index.ts (Source)
   logos.ts               company website + favicon check (logo-url.ts is shared with the page)
   scheduler.ts           runs run.ts in a child process on a timer
@@ -258,6 +259,16 @@ Edit [`ingest/config/companies.json`](ingest/config/companies.json):
 `token` is the board slug: `boards.greenhouse.io/<token>`, `jobs.lever.co/<token>`, `jobs.ashbyhq.com/<token>`. To check a token, open the API URL directly:
 `https://boards-api.greenhouse.io/v1/boards/<token>/jobs` · `https://api.lever.co/v0/postings/<token>?mode=json` · `https://api.ashbyhq.com/posting-api/job-board/<token>`.
 The seed list contains 28 boards, all verified on 2026-11-04. Some have no intern postings yet; they'll appear when roles open.
+
+For **Workday**, `token` is the career site URL as it appears in the browser (a locale like `/en-US` is fine):
+
+```json
+{ "name": "NVIDIA", "ats": "workday", "token": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite" }
+```
+
+27 Workday sites were verified on 2026-11-19 (Dell, Qualcomm, Walmart, Comcast and Expedia need their correct site names before they can be added). Workday runs every `WORKDAY_INTERVAL_HOURS` (default 3); `WORKDAY_FORCE=1 npm run ingest` runs it now.
+
+**Not included, on purpose:** LinkedIn, Indeed and Handshake forbid automated access in their terms, offer no public API for reading postings, and Handshake requires a student login. levels.fyi's robots.txt asks sites that repackage its content not to crawl it. Most postings on those sites come from company career sites anyway, so growing this watchlist is how coverage grows.
 
 ## Adding a source
 

@@ -5,9 +5,15 @@ const US_STATES = new Set(
 );
 const CA_PROVINCES = new Set('ON BC QC AB MB NS NB SK PE NL YT NT NU'.split(' '));
 
-const US_CITY_ALIASES = /^(nyc|sf|la|new york( city)?|san francisco|bay area|silicon valley|seattle|boston|chicago|austin)$/i;
+const US_WORDS = /\b(usa|u\.s\.a?\.?|united states( of america)?|us)\b/i;
+const US_SHORT = /^(nyc|sf|la)$/i;
+const US_METROS = /\b(new york( city)?|san francisco|bay area|silicon valley|seattle|boston|chicago|austin)\b/i;
 const CA_CITIES =
   /\b(toronto|vancouver|montr[eé]al|ottawa|waterloo|kitchener|calgary|edmonton|markham|mississauga|qu[eé]bec city|halifax|winnipeg|burnaby|victoria)\b/i;
+// Countries that show up in internship postings. Not Georgia or Jersey (US
+// states too), and not "New Mexico".
+const OTHER_COUNTRIES =
+  /\b(united kingdom|uk|england|scotland|wales|ireland|india|china|taiwan|japan|korea|singapore|hong kong|israel|germany|france|netherlands|switzerland|poland|spain|italy|portugal|sweden|denmark|finland|norway|belgium|austria|czech\w*|romania|hungary|greece|turkey|ukraine|(?<!new )mexico|brazil|argentina|chile|colombia|peru|costa rica|australia|new zealand|malaysia|vietnam|philippines|thailand|indonesia|uae|united arab emirates|dubai|saudi arabia|qatar|egypt|south africa|nigeria|kenya|pakistan|bangladesh|sri lanka|luxembourg|estonia|lithuania|latvia|serbia|croatia|bulgaria|slovakia|slovenia)\b/i;
 
 /** Split "Austin; New York City; San Francisco" style strings into separate locations. */
 export function splitLocations(input: string | string[] | null | undefined): string[] {
@@ -18,20 +24,26 @@ export function splitLocations(input: string | string[] | null | undefined): str
   return [...new Set(parts)];
 }
 
-/** Which coarse region a single location string belongs to. */
+/**
+ * Which coarse region a single location string belongs to. Explicit country
+ * names win over guesses from city names and state codes, so
+ * "Vancouver, Washington, United States" is US and "Edinburgh, SC, United
+ * Kingdom" isn't South Carolina.
+ */
 export function regionOf(loc: string): Region {
   const l = loc.trim();
   if (/\bremote\b/i.test(l)) return 'Remote';
-  if (/\bcanada\b/i.test(l) || CA_CITIES.test(l)) return 'Canada';
-  if (/\b(usa|u\.s\.a?\.?|united states|us)\b/i.test(l)) return 'US';
-  if (US_CITY_ALIASES.test(l)) return 'US';
-  // "City, ST" or "City, ST, Country"
-  const parts = l.split(',').map((p) => p.trim());
-  for (const p of parts.slice(1)) {
-    const code = p.toUpperCase();
+  if (US_WORDS.test(l)) return 'US';
+  if (/\bcanada\b/i.test(l)) return 'Canada';
+  if (OTHER_COUNTRIES.test(l)) return 'Other';
+  // "City, ST", "City, ST, Country", or Workday's "Boise, ID - Main Site"
+  const parts = l.split(',').map((p) => p.split(/\s+-\s+|\s*\(/)[0]!.trim().toUpperCase());
+  for (const code of parts.slice(1)) {
     if (CA_PROVINCES.has(code)) return 'Canada';
     if (US_STATES.has(code)) return 'US';
   }
+  if (CA_CITIES.test(l)) return 'Canada';
+  if (US_SHORT.test(l) || US_METROS.test(l)) return 'US';
   return 'Other';
 }
 

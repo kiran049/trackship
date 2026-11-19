@@ -6,13 +6,16 @@ export type Sort = 'newest' | 'company';
 export type UserStatus = 'saved' | 'applied' | 'hidden';
 
 export const UNSPECIFIED_TERM = 'Unspecified';
+/** Location filter value for listings with no location, so they can be kept alongside e.g. US. */
+export const UNSPECIFIED_REGION = 'Unspecified';
+export type RegionFilter = Region | typeof UNSPECIFIED_REGION;
 
 export interface Filters {
   q: string;
   /** Empty = all categories. */
   categories: Category[];
   sources: string[];
-  regions: Region[];
+  regions: RegionFilter[];
   terms: string[];
   posted: Posted;
   hideClosed: boolean;
@@ -38,6 +41,7 @@ export const NEW_WINDOW_MS = 86_400_000;
 export const postedAt = (l: Listing) => l.datePosted ?? l.firstSeenAt;
 export const isNew = (l: Listing, now: number) => now - Date.parse(l.firstSeenAt) < NEW_WINDOW_MS;
 export const termsOf = (l: Listing) => (l.terms.length ? l.terms : [UNSPECIFIED_TERM]);
+export const regionsOf = (l: Listing): RegionFilter[] => (l.regions.length ? l.regions : [UNSPECIFIED_REGION]);
 
 /** Pre-lowercased search haystack per listing. */
 export function haystack(l: Listing): string {
@@ -68,7 +72,7 @@ function matches(
   for (const t of tokens) if (!item.hay.includes(t)) return false;
   if (skip !== 'categories' && f.categories.length && !f.categories.includes(l.category)) return false;
   if (skip !== 'sources' && f.sources.length && !l.sources.some((s) => f.sources.includes(s.id))) return false;
-  if (skip !== 'regions' && f.regions.length && !l.regions.some((r) => f.regions.includes(r))) return false;
+  if (skip !== 'regions' && f.regions.length && !regionsOf(l).some((r) => f.regions.includes(r))) return false;
   if (skip !== 'terms' && f.terms.length && !termsOf(l).some((t) => f.terms.includes(t))) return false;
   if (f.posted !== 'all' && now - item.posted > POSTED_MS[f.posted]) return false;
   if (f.hideClosed && l.status === 'closed') return false;
@@ -106,7 +110,7 @@ export function facetCounts(
     const l = i.listing;
     if (facet === 'categories') bump(l.category);
     else if (facet === 'sources') new Set(l.sources.map((s) => s.id)).forEach(bump);
-    else if (facet === 'regions') l.regions.forEach(bump);
+    else if (facet === 'regions') regionsOf(l).forEach(bump);
     else termsOf(l).forEach(bump);
   }
   return counts;
@@ -122,7 +126,7 @@ export function filtersFromSearch(search: string): Filters {
   if (p.has('q')) f.q = p.get('q') ?? '';
   if (p.has('cat')) f.categories = p.get('cat') === 'all' ? [] : (list(p.get('cat')) as Category[]);
   if (p.has('src')) f.sources = list(p.get('src'));
-  if (p.has('region')) f.regions = list(p.get('region')) as Region[];
+  if (p.has('region')) f.regions = list(p.get('region')) as RegionFilter[];
   if (p.has('term')) f.terms = list(p.get('term'));
   const posted = p.get('posted');
   if (posted === '24h' || posted === '3d' || posted === '7d') f.posted = posted;

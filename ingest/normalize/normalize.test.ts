@@ -137,6 +137,20 @@ describe('category', () => {
     expect(inferCategory('Associate Product Manager Intern')).toBe('Product');
     expect(inferCategory('Marketing Intern')).toBe('Other');
   });
+
+  it('keeps non-software engineering out of Software', () => {
+    expect(inferCategory('Manufacturing Engineer Intern')).toBe('Other');
+    expect(inferCategory('Healthcare Mechanical Engineering Co-op (Spring)')).toBe('Other');
+    expect(inferCategory('Biomedical Engineering Intern')).toBe('Other');
+    expect(inferCategory('Software Engineer Intern, Manufacturing Systems')).toBe('Software');
+    expect(inferCategory('Process Automation Developer Co-op')).toBe('Software');
+    expect(inferCategory('Quality Engineering Intern, SDET')).toBe('Software');
+    expect(inferCategory('Quality Assurance Automation Engineer Intern')).toBe('Software');
+    expect(inferCategory('Autonomy & Active Safety Engineer Intern')).toBe('Software');
+    expect(inferCategory('Quality Engineering Intern')).toBe('Other');
+    expect(inferCategory('Intern - Process Safety Engineer')).toBe('Other');
+    expect(inferCategory('Electrical Engineering Intern')).toBe('Hardware');
+  });
 });
 
 describe('location', () => {
@@ -153,6 +167,19 @@ describe('location', () => {
     expect(regionsOf(['London, UK'])).toEqual(['Other']);
     expect(regionsOf(['Remote in Canada']).sort()).toEqual(['Canada', 'Remote']);
     expect(regionsOf(['Remote'])).toEqual(['Remote']);
+  });
+
+  it('handles Workday location formats', () => {
+    expect(regionsOf(['US, CA, Santa Clara'])).toEqual(['US']);
+    expect(regionsOf(['Vancouver, Washington, United States of America'])).toEqual(['US']);
+    expect(regionsOf(['Vancouver, BC'])).toEqual(['Canada']);
+    expect(regionsOf(['United Kingdom, Edinburgh, SC, Freer'])).toEqual(['Other']);
+    expect(regionsOf(['Boise, ID - Main Site'])).toEqual(['US']);
+    expect(regionsOf(['Greater Chicago Area'])).toEqual(['US']);
+    expect(regionsOf(['London, ON'])).toEqual(['Canada']);
+    expect(regionsOf(['Jalisco, Mexico'])).toEqual(['Other']);
+    expect(regionsOf(['Albuquerque, New Mexico, United States'])).toEqual(['US']);
+    expect(regionsOf(['Taipei, Taiwan (ZTW27)'])).toEqual(['Other']);
   });
 
   it('derives work mode', () => {
