@@ -1,17 +1,19 @@
-// Entry point: `npm run ingest`
+// Entry point: `npm run ingest` (also run automatically by `npm run dev` and
+// the production server, see ingest/scheduler.ts).
 //
 // Reads data/state.json, runs every enabled source, reconciles, dedupes, and
-// writes public/data/listings.json for the frontend.
+// writes data/listings.json for the frontend.
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { dirname } from 'node:path';
+import { attachLogos, loadDomainOverrides } from './logos.ts';
+import { feedPath, statePath } from './paths.ts';
 import { buildListings, emptyState, reconcile, type State } from './pipeline.ts';
 import { SOURCES } from './sources/index.ts';
 import type { Feed, SourceRunInfo } from './types.ts';
 
-const ROOT = resolve(import.meta.dirname, '..');
-const STATE_PATH = resolve(ROOT, process.env.STATE_PATH ?? 'data/state.json');
-const FEED_PATH = resolve(ROOT, process.env.FEED_PATH ?? 'public/data/listings.json');
+const STATE_PATH = statePath();
+const FEED_PATH = feedPath();
 
 async function readState(): Promise<State> {
   try {
@@ -75,6 +77,14 @@ async function main() {
     labels: Object.fromEntries(SOURCES.map((s) => [s.id, s.label])),
     authoritative: new Set(SOURCES.filter((s) => s.mode === 'snapshot').map((s) => s.id)),
     ids: state.ids,
+  });
+
+  state.logos ??= {};
+  await attachLogos(listings, {
+    cache: state.logos,
+    overrides: await loadDomainOverrides(),
+    now,
+    log: (...args) => console.log('[logos]', ...args),
   });
 
   const feed: Feed = { generatedAt: now.toISOString(), sources: runInfo, listings };

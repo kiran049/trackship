@@ -80,6 +80,10 @@ export interface ListingSource {
 export interface Listing {
   id: string;
   company: string;
+  /** Company website, set only when a real favicon exists for it (see logos.ts). */
+  domain?: string;
+  /** The favicon is only 16px: show it at native size. */
+  logoSmall?: boolean;
   title: string;
   locations: string[];
   regions: Region[];

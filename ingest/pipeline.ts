@@ -3,6 +3,7 @@
 
 import { createHash } from 'node:crypto';
 import { dedupe, type DedupeMember } from './dedupe.ts';
+import type { LogoCheck } from './logos.ts';
 import { inferCategory } from './normalize/category.ts';
 import { regionsOf, splitLocations, workModeOf } from './normalize/location.ts';
 import { hasUpcomingTerm, sortTerms, termsFromText } from './normalize/terms.ts';
@@ -31,9 +32,11 @@ export interface State {
   sources: Record<string, SourceState>;
   /** memberKey (`source:externalId`) -> listing id, so ids survive merges/splits. */
   ids: Record<string, string>;
+  /** domain -> whether a real favicon exists (see logos.ts). */
+  logos?: Record<string, LogoCheck>;
 }
 
-export const emptyState = (): State => ({ version: 1, sources: {}, ids: {} });
+export const emptyState = (): State => ({ version: 1, sources: {}, ids: {}, logos: {} });
 
 const minIso = (a: string, b: string) => (a < b ? a : b);
 

@@ -9,7 +9,7 @@ One fast, filterable feed of software-engineering internships, aggregated from:
 | **Greenhouse / Lever / Ashby** | Public job-board APIs for a watchlist in [`ingest/config/companies.json`](ingest/config/companies.json) | Filtered to technical intern/co-op titles. |
 | **Discord** | northern.dev `#swe-intern`, read by a bot over REST | Optional; skipped when no token is configured. |
 
-Everything is normalized into one schema, deduplicated across sources, and served as a static page. No server, no database.
+Everything is normalized into one schema, deduplicated across sources, and served by a small Node server that also refreshes the data on a timer. No database, no cron.
 
 ## Quick start
 
@@ -18,16 +18,19 @@ Requires Node 22.23+.
 ```sh
 npm install
 cp .env.example .env      # optional, only needed for Discord
-npm run ingest            # fetch all sources -> public/data/listings.json (~1 min first run)
 npm run dev               # http://localhost:4321
 ```
 
+`npm run dev` fetches listings by itself. With no data yet, the page says "Fetching listings for the first time" and fills in after about 30 seconds. After that it refreshes whenever the data is older than `INGEST_INTERVAL_MINUTES` (default 60), both when the dev server starts and while it runs. An open tab picks up the new data without reloading.
+
 | Script | What it does |
 |---|---|
-| `npm run ingest` | Run every enabled source, reconcile with `data/state.json`, write `public/data/listings.json` |
-| `npm run dev` | Astro dev server |
-| `npm run build` / `preview` | Static build to `dist/` / serve it |
-| `npm test` | Unit tests (parsers, normalizers, dedupe, pipeline, filters) |
+| `npm run dev` | Astro dev server + background refresh (`INGEST_ON_DEV=0` turns the refresh off) |
+| `npm run ingest` | Refresh now: run every enabled source, reconcile with `data/state.json`, write `data/listings.json` |
+| `npm run build` | Static build of the page to `dist/` |
+| `npm start` | Production server: serves `dist/` + the live feed, refreshes on a timer (what Railway runs) |
+| `npm run preview` | `build` + `start`, to try the production setup locally |
+| `npm test` | Unit tests (parsers, normalizers, dedupe, pipeline, logos, server, filters) |
 | `npm run typecheck` | `tsc --noEmit` |
 
 `SOURCES=simplify,discord npm run ingest` runs only the listed sources (others keep their cached data).
@@ -35,16 +38,20 @@ npm run dev               # http://localhost:4321
 ### Local data files (git-ignored)
 
 - **`data/state.json`**: the pipeline's memory: every source's entries with `firstSeenAt`, the Discord cursor, the shortlink cache, and the listing-id map. **Keep it between runs.** Deleting it resets "New" badges and makes Discord backfill again.
-- **`public/data/listings.json`**: the feed the frontend loads (~500 KB gzipped).
+- **`data/listings.json`**: the feed the page loads from `/data/listings.json` (~5 MB raw, ~570 KB brotli).
+
+Set `DATA_DIR` to keep both somewhere else.
 
 ## How it works
 
 ```
  sources/*  ──fetch──▶  RawListing[] ──reconcile with state──▶ StoredEntry[] (per source)
                                                                     │
-                                    normalize + dedupe + filter ◀───┘
+                           normalize + dedupe + filter + logos ◀────┘
                                                 │
-                                public/data/listings.json ──▶ Astro page + Preact island
+                                 data/listings.json ──▶ /data/listings.json ──▶ Preact island
+
+ scheduler: `npm run dev` and `npm start` re-run the whole thing every INGEST_INTERVAL_MINUTES
 ```
 
 ```
@@ -60,12 +67,21 @@ ingest/
     simplify.ts  vansh.ts
     ats/                 greenhouse.ts lever.ts ashby.ts common.ts
     discord/             client.ts (REST) parser.ts (tolerant) index.ts (Source)
+  logos.ts               company website + favicon check (logo-url.ts is shared with the page)
+  scheduler.ts           runs run.ts in a child process on a timer
+  paths.ts               where data lives (DATA_DIR / Railway volume / ./data)
   config/companies.json  ATS watchlist
+  config/company-domains.json  company -> website, for logos
   test/fixtures/         sample Discord messages
+server/
+  index.ts               production server (static files, feed, /healthz, scheduler)
+  feed.ts                /data/listings.json handler, shared by dev and prod
+  static.ts              in-memory, pre-compressed dist/
+  dev.ts                 Astro integration that gives `npm run dev` the same feed + refresh
 src/
   pages/index.astro      static shell
   components/            App.tsx (state, filters) ListingRow.tsx Dropdown.tsx icons.tsx
-  lib/                   filters.ts (pure, tested) storage.ts time.ts sources.ts
+  lib/                   filters.ts (pure, tested) feed.ts (load + live refresh) storage.ts time.ts sources.ts
 ```
 
 ### Listing schema
@@ -74,6 +90,8 @@ src/
 interface Listing {
   id: string;                    // stable across runs, even when new sources merge in
   company: string; title: string;
+  domain?: string;               // company website, set only when a real favicon exists
+  logoSmall?: boolean;           // that favicon is only 16px, so show it at native size
   locations: string[];
   regions: ('US' | 'Canada' | 'Remote' | 'Other')[];
   workMode: 'remote' | 'hybrid' | 'onsite' | 'unknown';
@@ -108,6 +126,40 @@ When a role merges, the highest-priority source supplies company, title and URL;
 - Closed roles are kept for **30 days**, then dropped.
 - Roles whose terms have all ended are dropped. Roles with no stated term are kept and shown as *Unspecified*. Winter = Jan–Apr, Spring = Jan–May, Summer = May–Aug, Fall = Sep–Dec.
 - On the first run of a source, `firstSeenAt` is backdated to `datePosted`, so a fresh install doesn't flag thousands of roles as New.
+
+### Company logos
+
+Logos are favicons from Google's favicon service, so they need the company's own website. Ingest works it out in two ways:
+
+1. **From posting URLs.** `careers.google.com` → `google.com`, `metacareers.com` → Meta, `gs.com` → Goldman Sachs. A domain only counts if it resembles the company name, so job-board hosts (Workday, Greenhouse, iCIMS, Lever…) are ignored.
+2. **From [`ingest/config/company-domains.json`](ingest/config/company-domains.json)**, a hand-written list for companies that only post on job boards. This list wins over (1).
+
+Each domain is checked once: Google answers 404 with a generic globe when it has nothing, so those are skipped (then `www.` is tried). Results are cached in `state.json` for 30 days (7 days for misses), so later runs make almost no requests.
+
+About two-thirds of listings get a logo; the rest keep the colored letter. To add one, put `"Company Name": "company.com"` in `company-domains.json`. Leave a company out rather than guess, because a wrong logo is worse than a letter.
+
+## Deploying to Railway
+
+The repo is ready to deploy as-is. Railway finds the [`Dockerfile`](Dockerfile), builds the page, and runs `server/index.ts`. That one process serves the site, the feed and `/healthz`, and re-runs ingest every `INGEST_INTERVAL_MINUTES`. You don't need a cron job, a second service or a database.
+
+1. **New project → Deploy from GitHub repo** → pick this repo. The first build takes a couple of minutes.
+2. **Settings → Networking → Generate Domain.** If it asks for a port, use the one shown in the deploy logs (`listening on :…`). Railway sets `PORT`, and the server uses it.
+3. **Add a volume** (strongly recommended): right-click the service → *Attach volume* → mount path `/data`. The server detects it through `RAILWAY_VOLUME_MOUNT_PATH`. Without a volume, every deploy starts from scratch. The page then shows "Fetching listings…" for about 30 seconds after each deploy, "New" badges reset, and Discord re-reads its backfill window.
+4. **Variables** (optional):
+
+   | Variable | Default | |
+   |---|---|---|
+   | `DISCORD_BOT_TOKEN` | – | Enables the Discord source (see below) |
+   | `INGEST_INTERVAL_MINUTES` | `60` | How often to refresh (min 5) |
+   | `SOURCES` | all | e.g. `simplify,greenhouse` |
+   | `DATA_DIR` | volume or `/app/data` | Override the data location |
+   | `INGEST_SCHEDULE` | on | `0` disables the timer (serve only) |
+
+5. Optional: **Settings → Deploy → Healthcheck Path** `/healthz`. It returns `200` as soon as the server is up and includes the ingest status (`running`, `lastFinishedAt`, `lastExitCode`, `nextRunAt`).
+
+Every push to `main` redeploys. Logs show each ingest run line by line, prefixed `[ingest]`.
+
+Railway's `railway.json` "config as code" is deprecated, and the replacement isn't read on deploy. That's why the build is described entirely by the Dockerfile and needs no Railway-specific file.
 
 ## Discord setup (northern.dev `#swe-intern`)
 
@@ -223,7 +275,7 @@ The seed list contains 28 boards, all verified on 2026-11-04. Some have no inter
 
 ## Frontend
 
-Astro renders a static shell; one Preact island (about 27 KB of JS) loads `listings.json` and does everything client-side:
+Astro renders a static shell; one Preact island (about 28 KB of JS) loads `listings.json` and does everything client-side:
 
 - Instant search across company, role and location (all words must match). Press `/` to focus, `Esc` to clear.
 - Filters: category (default **Software**), season, location region (US / Canada / Remote / Other), source, posted within, Saved / Applied / Hidden list, hide closed. Each option shows a live count.
@@ -231,9 +283,10 @@ Astro renders a static shell; one Preact island (about 27 KB of JS) loads `listi
 - "New" badge for roles first seen in the last 24h. Source badges link to the original posting.
 - Saved / Applied / Hidden statuses are stored in `localStorage` on your device only.
 - Filter state lives in the URL, so a filtered view can be bookmarked or shared.
+- Company logos (see above), with a letter avatar as fallback.
+- Live updates: while the server is refreshing, the header pill says *Refreshing…*. When the new data lands, it's swapped in without a reload, keeping your filters and scroll position.
 - Dark by default with a light toggle. Dense table on desktop, cards on mobile. Rows render incrementally as you scroll.
 
 ## Not done yet
 
-- Hosting and the scheduled GitHub Actions run (ingest every ~2h → deploy), deferred for now. When added, `data/state.json` needs to persist between runs (e.g. on a `data` branch).
 - speedyapply/2027-SWE-College-Jobs only publishes Markdown tables; a Markdown-table source would be needed to include it.

@@ -1,4 +1,6 @@
 import type { ComponentChildren } from 'preact';
+import { useState } from 'preact/hooks';
+import { logoUrl } from '../../ingest/logo-url.ts';
 import type { Listing } from '../../ingest/types.ts';
 import { isNew, postedAt, type UserStatus } from '../lib/filters.ts';
 import { companyHue, sourceColor } from '../lib/sources.ts';
@@ -20,7 +22,6 @@ export function ListingRow({ listing: l, status, now, onStatus }: Props) {
   const closed = l.status === 'closed';
   const fresh = isNew(l, now);
   const toggle = (s: UserStatus) => onStatus(l.id, status === s ? undefined : s);
-  const hue = companyHue(l.company);
   const extraLocs = l.locations.length - 1;
 
   return (
@@ -30,14 +31,9 @@ export function ListingRow({ listing: l, status, now, onStatus }: Props) {
       }`}
     >
       {/* Company */}
-      <div class="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5">
-        <span
-          aria-hidden="true"
-          class="avatar flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold"
-          style={{ '--h': hue }}
-        >
-          {l.company.charAt(0).toUpperCase()}
-        </span>
+      {/* On mobile the company spans the card; the posted time sits over its right end. */}
+      <div class="col-span-2 col-start-1 row-start-1 flex min-w-0 items-center gap-2.5 pr-12 md:col-span-1 md:pr-0">
+        <CompanyLogo listing={l} />
         <span class="truncate text-[13.5px] font-medium text-fg" title={l.company}>
           {l.company}
         </span>
@@ -87,7 +83,7 @@ export function ListingRow({ listing: l, status, now, onStatus }: Props) {
 
       {/* Posted */}
       <div
-        class="tabular col-start-2 row-start-1 text-right text-xs text-subtle md:col-start-4 md:text-left md:text-[13px]"
+        class="tabular col-start-2 row-start-1 justify-self-end text-right text-xs text-subtle md:col-start-4 md:justify-self-stretch md:text-left md:text-[13px]"
         title={`Posted ${fullDate(postedAt(l))}\nFirst seen ${fullDate(l.firstSeenAt)}`}
       >
         {shortAgo(postedAt(l), now)}
@@ -137,6 +133,40 @@ export function ListingRow({ listing: l, status, now, onStatus }: Props) {
         </a>
       </div>
     </li>
+  );
+}
+
+/** Favicon on a white tile (so dark logos stay visible in dark mode); letter avatar if there's none. */
+function CompanyLogo({ listing: l }: { listing: Listing }) {
+  const [failed, setFailed] = useState(false);
+  if (l.domain && !failed) {
+    return (
+      <span
+        aria-hidden="true"
+        class="flex size-6 shrink-0 items-center justify-center overflow-hidden rounded-md bg-white ring-1 ring-black/8 dark:ring-white/10"
+      >
+        <img
+          src={logoUrl(l.domain)}
+          alt=""
+          width={l.logoSmall ? 16 : 24}
+          height={l.logoSmall ? 16 : 24}
+          loading="lazy"
+          decoding="async"
+          referrerpolicy="no-referrer"
+          onError={() => setFailed(true)}
+          class={l.logoSmall ? 'size-4' : 'size-full object-contain p-0.5'}
+        />
+      </span>
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      class="avatar flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-semibold"
+      style={{ '--h': companyHue(l.company) }}
+    >
+      {l.company.charAt(0).toUpperCase()}
+    </span>
   );
 }
 

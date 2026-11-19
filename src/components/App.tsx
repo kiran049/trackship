@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { CATEGORIES, type Feed, type Region } from '../../ingest/types.ts';
+import { CATEGORIES, type Region } from '../../ingest/types.ts';
+import { useFeed } from '../lib/feed.ts';
 import {
   DEFAULT_FILTERS,
   applyFilters,
@@ -26,10 +27,8 @@ import { ListingRow, ROW_GRID } from './ListingRow.tsx';
 const PAGE = 80;
 const REGIONS: Region[] = ['US', 'Canada', 'Remote', 'Other'];
 
-type LoadState = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; feed: Feed };
-
 export default function App({ feedUrl }: { feedUrl: string }) {
-  const [load, setLoad] = useState<LoadState>({ kind: 'loading' });
+  const load = useFeed(feedUrl);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [statuses, setStatuses] = useState<Record<string, UserStatus>>({});
   const [limit, setLimit] = useState(PAGE);
@@ -38,21 +37,14 @@ export default function App({ feedUrl }: { feedUrl: string }) {
   const searchRef = useRef<HTMLInputElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
-  // Initial load: URL filters, local statuses, theme, feed.
+  // Initial load: URL filters, local statuses, theme. (The feed loads in useFeed.)
   useEffect(() => {
     setFilters(filtersFromSearch(location.search));
     setStatuses(loadStatuses());
     setThemeState(getTheme());
-    fetch(feedUrl)
-      .then((r) => {
-        if (!r.ok) throw new Error(r.status === 404 ? 'No data yet. Run `npm run ingest` first.' : `HTTP ${r.status}`);
-        return r.json() as Promise<Feed>;
-      })
-      .then((feed) => setLoad({ kind: 'ready', feed }))
-      .catch((e: Error) => setLoad({ kind: 'error', message: e.message }));
     const t = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(t);
-  }, [feedUrl]);
+  }, []);
 
   // Keep the URL in sync so filtered views are shareable.
   useEffect(() => {
@@ -78,6 +70,7 @@ export default function App({ feedUrl }: { feedUrl: string }) {
   }, []);
 
   const feed = load.kind === 'ready' ? load.feed : null;
+  const refreshing = load.kind === 'ready' && load.refreshing;
   const items = useMemo(() => (feed ? index(feed.listings) : []), [feed]);
   const results = useMemo(() => applyFilters(items, filters, statuses, now), [items, filters, statuses, now]);
   const counts = useMemo(
@@ -157,8 +150,12 @@ export default function App({ feedUrl }: { feedUrl: string }) {
                 ...feed.sources.map((s) => `${s.label}: ${s.status}${s.message ? ` (${s.message})` : ''}`),
               ].join('\n')}
             >
-              <span class={`size-1.5 rounded-full ${sourceErrors.length ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-              Updated {longAgo(feed.generatedAt, now)}
+              <span
+                class={`size-1.5 rounded-full ${
+                  refreshing ? 'animate-pulse bg-accent' : sourceErrors.length ? 'bg-amber-500' : 'bg-emerald-500'
+                }`}
+              />
+              {refreshing ? 'Refreshing…' : `Updated ${longAgo(feed.generatedAt, now)}`}
             </span>
           )}
           <button
@@ -303,6 +300,7 @@ export default function App({ feedUrl }: { feedUrl: string }) {
 
       {/* Results */}
       {load.kind === 'loading' && <Skeleton />}
+      {load.kind === 'warming' && <Skeleton message={load.message} />}
       {load.kind === 'error' && <Empty title="Couldn't load listings" body={load.message} />}
       {feed && (
         <>
@@ -351,9 +349,20 @@ export default function App({ feedUrl }: { feedUrl: string }) {
   );
 }
 
-function Skeleton() {
+function Skeleton({ message }: { message?: string }) {
   return (
-    <div class="mt-12 overflow-hidden rounded-xl border border-line bg-surface" aria-busy="true" aria-label="Loading listings">
+    <>
+      {message && (
+        <p class="mt-6 flex items-center gap-2 text-[13px] text-muted" role="status">
+          <span class="size-1.5 animate-pulse rounded-full bg-accent" />
+          {message}
+        </p>
+      )}
+      <div
+        class={`${message ? 'mt-3' : 'mt-12'} overflow-hidden rounded-xl border border-line bg-surface`}
+        aria-busy="true"
+        aria-label="Loading listings"
+      >
       {Array.from({ length: 10 }, (_, i) => (
         <div key={i} class="flex items-center gap-4 border-b border-line px-4 py-3.5 last:border-0">
           <div class="size-6 animate-pulse rounded-md bg-surface-2" />
@@ -362,7 +371,8 @@ function Skeleton() {
           <div class="hidden h-3 w-24 animate-pulse rounded bg-surface-2 md:block" />
         </div>
       ))}
-    </div>
+      </div>
+    </>
   );
 }
 
