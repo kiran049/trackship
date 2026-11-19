@@ -40,7 +40,29 @@ npm run dev               # http://localhost:4321
 - **`data/state.json`**: the pipeline's memory: every source's entries with `firstSeenAt`, the Discord cursor, the shortlink cache, and the listing-id map. **Keep it between runs.** Deleting it resets "New" badges and makes Discord backfill again.
 - **`data/listings.json`**: the feed the page loads from `/data/listings.json` (~5 MB raw, ~570 KB brotli).
 
-Set `DATA_DIR` to keep both somewhere else.
+- **`data/tracker/<provider>-<id>.csv`**: each signed-in user's application tracker.
+- **`data/session-secret`**: signs session cookies (generated on first start unless `SESSION_SECRET` is set).
+
+Set `DATA_DIR` to keep all of it somewhere else.
+
+## Application tracker
+
+The **Tracker** tab is a small per-user spreadsheet of applications: company, role, status (Waiting for reply, OA, Recruiter screen, Technical / Behavioral with a round number, Final round, Offer, Rejected, Withdrawn), date applied, and notes. Browsing never needs an account; the tab only asks to sign in when you open it.
+
+- Signed in, clicking **Apply** or **✓** on a listing adds it to the tracker as "Waiting for reply". Un-checking ✓ removes it (asking first if it has progress or notes).
+- **Download CSV** / **Upload CSV**. Upload replaces the tracker and accepts your own spreadsheet as long as it has a header row with at least `Company` or `Role` (also recognized: `Position`, `Title`, `Status`/`Stage`, `Round`, `Date Applied`, `Notes`, `Link`/`URL`, `Location`). Other columns are ignored; free-form statuses like "Technical round 2" or "HackerRank OA" are mapped to the closest stage.
+- Accounts are OAuth only (Google, GitHub); no passwords, no user table. A user is `<provider>-<provider user id>`, so a Google and a GitHub login are separate trackers. Only the name and avatar are read.
+
+Setup (each provider is optional):
+
+| Provider | Create credentials | Callback URL |
+|---|---|---|
+| Google | [Google Cloud console](https://console.cloud.google.com/apis/credentials) → Create credentials → OAuth client ID → Web application | `<site>/auth/google/callback` |
+| GitHub | [GitHub](https://github.com/settings/developers) → OAuth Apps → New OAuth App | `<site>/auth/github/callback` |
+
+`<site>` is `http://localhost:4321` for `npm run dev`, or your Railway URL (set `PUBLIC_URL` to it if it differs from what the request says). Put the ids and secrets in `.env` (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`) and restart. On Railway, attach a volume so trackers survive deploys.
+
+Code: `server/api.ts` (routes), `server/auth.ts` (OAuth + signed session cookie), `server/tracker-model.ts` + `server/csv.ts` (row model, CSV), `server/tracker-store.ts` (files), `src/components/Tracker.tsx` (the tab).
 
 ## How it works
 
@@ -281,7 +303,7 @@ Astro renders a static shell; one Preact island (about 28 KB of JS) loads `listi
 - Filters: category (default **Software**), season, location region (US / Canada / Remote / Other), source, posted within, Saved / Applied / Hidden list, hide closed. Each option shows a live count.
 - Sort by newest or company A–Z.
 - "New" badge for roles first seen in the last 24h. Source badges link to the original posting.
-- Saved / Applied / Hidden statuses are stored in `localStorage` on your device only.
+- Saved / Applied / Hidden statuses are stored in `localStorage` on your device only. Signed in, Applied also syncs with the Tracker tab (see [Application tracker](#application-tracker)).
 - Filter state lives in the URL, so a filtered view can be bookmarked or shared.
 - Company logos (see above), with a letter avatar as fallback.
 - Live updates: while the server is refreshing, the header pill says *Refreshing…*. When the new data lands, it's swapped in without a reload, keeping your filters and scroll position.

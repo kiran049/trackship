@@ -102,4 +102,27 @@ export const MESSAGES = {
   imageOnly: base('1300000000000000013', {
     content: 'https://cdn.discordapp.com/attachments/1/2/meme.png',
   }),
+
+  // northern.dev's bot: the company is only in the "# [Company](<url>)" heading;
+  // the embed has the role, fields, and no author. The second embed is an ad.
+  headingCompany: base('1300000000000000014', {
+    author: { id: '4', username: 'Nordique', bot: true },
+    content: '# [Abridge](<https://job.northern.dev/abridge-member-of-technical-staff-intern-2a2eba55>)',
+    embeds: [
+      {
+        title: 'Member of Technical Staff - Intern',
+        url: 'https://job.northern.dev/abridge-member-of-technical-staff-intern-2a2eba55',
+        fields: [
+          { name: 'Level', value: '🚀 Internship' },
+          { name: 'Location', value: '📍 New York, NY | San Francisco, CA', inline: true },
+          { name: 'Sponsorship', value: '❌ Not available', inline: true },
+          { name: 'Start', value: '📅 Summer 2027', inline: true },
+        ],
+      },
+      {
+        description:
+          '🍀 find warm intros to recruiters and professionals at Abridge & more\n\n✅ create a [Happenstance account](<https://happenstance.ai/invite/friend/x>)',
+      },
+    ],
+  }),
 } satisfies Record<string, DiscordMessage>;

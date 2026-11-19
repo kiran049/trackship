@@ -1,7 +1,8 @@
 // Tolerant parser: Discord message -> zero or more postings.
 //
 // Handles, in order of preference:
-//   1. Embeds (bot posts): author/title/fields/url
+//   1. Embeds (bot posts): author/title/fields/url, with the company taken from
+//      a "# [Company](url)" heading in the message when the embed has no author
 //   2. Labeled text: "Company: X", "Role: Y", "Location: Z", "Apply: <url>"
 //   3. Several "Company: Role <url>" lines in one message
 //   4. Free text: "Company - Role (City) <url>", "Role @ Company", "Company SWE intern apps are open <url>"
@@ -191,7 +192,19 @@ function finalize(p: { company?: string; title?: string; location?: string; url?
 
 // ---------------------------------------------------------------- strategies
 
-function fromEmbed(e: DiscordEmbed): ParsedPosting | null {
+/**
+ * Bots that put the company in a heading above an author-less embed, e.g.
+ * northern.dev's: "# [Kira](<https://job.northern.dev/...>)".
+ */
+export function companyFromHeading(content: string): string | undefined {
+  const first = content.split('\n').map((l) => l.trim()).find(Boolean);
+  const m = first?.match(/^#{1,3}\s+(.+)$/);
+  if (!m) return undefined;
+  const name = cleanText(m[1]!).replace(/<?https?:\/\/\S+/g, '').trim();
+  return name && name.length <= 60 && !HEADER_LINE.test(name) ? name : undefined;
+}
+
+function fromEmbed(e: DiscordEmbed, headingCompany?: string): ParsedPosting | null {
   const fieldLines = (e.fields ?? []).map((f) => `${f.name}: ${f.value}`);
   const descLines = (e.description ?? '').split('\n');
   const lab = labeled([...fieldLines, ...descLines]);
@@ -199,7 +212,7 @@ function fromEmbed(e: DiscordEmbed): ParsedPosting | null {
   const raw = [e.author?.name, e.title, e.description, ...fieldLines].filter(Boolean).join('\n');
   const url = lab.url ?? e.url ?? [...extractUrls(e.description ?? ''), ...fieldLines.flatMap(extractUrls)].find(isLikelyJobUrl) ?? null;
 
-  let company = lab.company ?? e.author?.name;
+  let company = lab.company ?? e.author?.name ?? headingCompany;
   let title = lab.title;
   if (!title && e.title) {
     if (company) title = fromTitle.company && normalize(fromTitle.company) === normalize(company) ? fromTitle.title : cleanText(e.title);
@@ -254,9 +267,10 @@ function fromText(content: string): ParsedPosting[] {
 
 /** Parse one message into postings. Returns [] for messages that aren't postings. */
 export function parseMessage(msg: Pick<DiscordMessage, 'content' | 'embeds'>): ParsedPosting[] {
+  const heading = companyFromHeading(msg.content ?? '');
   const fromEmbeds = (msg.embeds ?? [])
     .filter((e) => e.title || e.fields?.length || e.description)
-    .map(fromEmbed)
+    .map((e) => fromEmbed(e, heading))
     .filter((p): p is ParsedPosting => !!p);
   const good = fromEmbeds.filter((p) => !p.parseFailed);
   if (good.length) return good;

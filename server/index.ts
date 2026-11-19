@@ -1,13 +1,15 @@
 // Production server: `npm start` (Railway runs this via the Dockerfile).
 //
 // Serves the static Astro build from dist/, the live feed at
-// /data/listings.json, and /healthz, and keeps the feed fresh by running
+// /data/listings.json, sign-in and the tracker API (server/api.ts), and
+// /healthz, and keeps the feed fresh by running
 // ingest on a timer (INGEST_INTERVAL_MINUTES, default 60). No separate cron.
 
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { feedPath, ROOT } from '../ingest/paths.ts';
+import { dataDir, feedPath, ROOT } from '../ingest/paths.ts';
 import { createIngestRunner, intervalFromEnv, readEnv } from '../ingest/scheduler.ts';
+import { createApi } from './api.ts';
 import { createFeedHandler } from './feed.ts';
 import { findAsset, loadAssets, SECURITY_HEADERS, sendAsset } from './static.ts';
 
@@ -26,17 +28,19 @@ const runner =
     ? undefined
     : createIngestRunner({ feedPath: FEED_PATH, intervalMs: intervalFromEnv(env), log: (line) => log('[ingest]', line) });
 const serveFeed = createFeedHandler({ feedPath: FEED_PATH, isRefreshing: () => runner?.status.running ?? false });
+const api = createApi({ env, dataDir: dataDir(env), log });
 
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url ?? '/', 'http://localhost');
   try {
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
+    if (await api(req, res)) return;
     if (pathname === '/healthz') {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify({ ok: true, ingest: runner?.status ?? 'disabled' }));
       return;
     }
     if (pathname === '/data/listings.json') {
-      for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
       await serveFeed(req, res);
       return;
     }

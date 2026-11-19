@@ -3,7 +3,8 @@
 // Setup A: the northern.dev admins add your bot to their server.
 // Setup B: if the channel is an Announcement channel, "Follow" it into your own
 //          server and point DISCORD_CHANNEL_ID at the followed copy.
-// Either way the bot reads with GET /channels/{id}/messages on a schedule.
+// Either way the bot reads with GET /channels/{id}/messages on its own irregular
+// schedule (see nextReadAt), not on every ingest run.
 
 import type { RawListing, Source } from '../../types.ts';
 import { fetchMessages, snowflakeTime } from './client.ts';
@@ -17,6 +18,21 @@ const IS_CROSSPOST = 1 << 1;
 interface DiscordScratch {
   /** channelId -> newest message id processed */
   cursors?: Record<string, string>;
+  /** Earliest time (ISO) of the next read. Persisted, so server restarts don't trigger reads. */
+  nextReadAt?: string;
+}
+
+const HOUR = 3_600_000;
+
+/**
+ * Reads are spaced a random 0.5x–1.5x DISCORD_INTERVAL_HOURS apart (default 12,
+ * so 6–18 h: about twice a day, at irregular times). The ingest scheduler checks
+ * every INGEST_INTERVAL_MINUTES, so a read happens on the first check after this.
+ */
+export function nextReadAt(env: Record<string, string | undefined>, now: Date, random = Math.random): Date {
+  const hours = Number(env.DISCORD_INTERVAL_HOURS);
+  const avg = (Number.isFinite(hours) && hours >= 1 ? hours : 12) * HOUR;
+  return new Date(now.getTime() + avg * (0.5 + random()));
 }
 
 /** Link to the original message (the northern.dev one, for followed crossposts). */
@@ -52,6 +68,12 @@ export const discord: Source = {
   mode: 'incremental',
   enabled: (env) => (env.DISCORD_BOT_TOKEN ? true : 'DISCORD_BOT_TOKEN not set'),
 
+  due(env, state, now) {
+    if (env.DISCORD_FORCE === '1' || env.DISCORD_REFETCH === '1') return true;
+    const next = (state as DiscordScratch).nextReadAt;
+    return !next || Date.parse(next) <= now.getTime() ? true : `next read after ${next} (DISCORD_FORCE=1 to read now)`;
+  },
+
   async fetch(ctx) {
     const token = ctx.env.DISCORD_BOT_TOKEN!;
     const channelId = ctx.env.DISCORD_CHANNEL_ID || SWE_INTERN_CHANNEL_ID;
@@ -59,6 +81,9 @@ export const discord: Source = {
     const backfillDays = Number(ctx.env.DISCORD_BACKFILL_DAYS || 30);
     const scratch = ctx.state as DiscordScratch;
     scratch.cursors ??= {};
+    // Set before reading, so a failed read also waits a full gap instead of retrying hourly.
+    scratch.nextReadAt = nextReadAt(ctx.env, ctx.now).toISOString();
+    ctx.log(`next read after ${scratch.nextReadAt}`);
 
     const refetch = ctx.env.DISCORD_REFETCH === '1';
     const afterId = refetch ? undefined : scratch.cursors[channelId];

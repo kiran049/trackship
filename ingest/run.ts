@@ -43,10 +43,11 @@ async function main() {
     const prev = state.sources[source.id] ?? { entries: {}, scratch: {} };
     state.sources[source.id] = prev;
 
-    const enabled = only.length && !only.includes(source.id) ? 'not in SOURCES' : source.enabled(env);
-    if (enabled !== true) {
-      log(`skipped: ${enabled}`);
-      runInfo.push({ id: source.id, label: source.label, status: 'skipped', message: enabled, count: Object.keys(prev.entries).length });
+    let runnable = only.length && !only.includes(source.id) ? 'not in SOURCES' : source.enabled(env);
+    if (runnable === true && source.due) runnable = source.due(env, prev.scratch, now);
+    if (runnable !== true) {
+      log(`skipped: ${runnable}`);
+      runInfo.push({ id: source.id, label: source.label, status: 'skipped', message: runnable, count: Object.keys(prev.entries).length });
       continue;
     }
 

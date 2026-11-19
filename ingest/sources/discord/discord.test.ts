@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MESSAGES } from '../../test/fixtures/discord-messages.ts';
 import { fetchMessages, snowflakeTime } from './client.ts';
-import { discord, messageLink, messageToListings, NORTHERN_DEV_GUILD_ID } from './index.ts';
+import { discord, messageLink, messageToListings, nextReadAt, NORTHERN_DEV_GUILD_ID } from './index.ts';
 import type { DiscordMessage } from './types.ts';
 
 // Build a snowflake for a given time so pagination cutoffs are testable.
@@ -35,7 +35,7 @@ describe('fetchMessages', () => {
 
   it('paginates with before= until the end', async () => {
     const { impl, calls } = mockFetch(pages);
-    const out = await fetchMessages(impl, { token: 't', channelId: 'chan', notBefore: 0 });
+    const out = await fetchMessages(impl, { token: 't', channelId: 'chan', notBefore: 0, pageDelayMs: () => 0 });
     expect(out).toHaveLength(150);
     expect(calls).toHaveLength(2);
     expect(calls[1]).toContain(`before=${all[99]!.id}`);
@@ -102,5 +102,29 @@ describe('discord source', () => {
     expect(res.listings).toHaveLength(1);
     expect(res.listings[0]).toMatchObject({ company: 'Figma', status: 'open' });
     expect((state.cursors as Record<string, string>).chan).toBe(m1.id);
+  });
+
+  it('reads on its own irregular schedule, persisted in state', async () => {
+    const env = { DISCORD_BOT_TOKEN: 't', DISCORD_CHANNEL_ID: 'chan' };
+    const now = new Date('2026-11-04T00:00:00Z');
+    const state: Record<string, unknown> = {};
+    expect(discord.due!(env, state, now)).toBe(true);
+
+    const { impl } = mockFetch([[]]);
+    await discord.fetch({ env, state, log: () => {}, fetch: impl, now });
+    const next = Date.parse(state.nextReadAt as string);
+    expect(next - now.getTime()).toBeGreaterThanOrEqual(6 * 3_600_000);
+    expect(next - now.getTime()).toBeLessThanOrEqual(18 * 3_600_000);
+
+    expect(discord.due!(env, state, new Date(next - 1))).toMatch(/^next read after/);
+    expect(discord.due!(env, state, new Date(next))).toBe(true);
+    expect(discord.due!({ ...env, DISCORD_FORCE: '1' }, state, now)).toBe(true);
+  });
+
+  it('spreads reads 0.5x-1.5x the configured interval', () => {
+    const now = new Date(0);
+    expect(nextReadAt({}, now, () => 0).getTime()).toBe(6 * 3_600_000);
+    expect(nextReadAt({}, now, () => 1).getTime()).toBe(18 * 3_600_000);
+    expect(nextReadAt({ DISCORD_INTERVAL_HOURS: '24' }, now, () => 0.5).getTime()).toBe(24 * 3_600_000);
   });
 });

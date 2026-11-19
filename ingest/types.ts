@@ -67,6 +67,12 @@ export interface Source {
   mode: 'snapshot' | 'incremental';
   /** Return true to run, or a string explaining why the source is skipped. */
   enabled(env: SourceContext['env']): true | string;
+  /**
+   * Optional own schedule, checked on every ingest run after `enabled`. Return
+   * true to fetch now, or a string saying when it's next due; stored entries are
+   * kept untouched in the meantime.
+   */
+  due?(env: SourceContext['env'], state: SourceContext['state'], now: Date): true | string;
   fetch(ctx: SourceContext): Promise<FetchResult>;
 }
 
@@ -107,7 +113,7 @@ export interface Listing {
 export interface SourceRunInfo {
   id: string;
   label: string;
-  /** ok = fetched this run; skipped = not configured; error = fetch threw. */
+  /** ok = fetched this run; skipped = not configured or not due; error = fetch threw. */
   status: 'ok' | 'skipped' | 'error';
   message?: string;
   count: number;

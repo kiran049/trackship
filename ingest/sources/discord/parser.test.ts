@@ -31,6 +31,17 @@ describe('parseMessage', () => {
     });
   });
 
+  it('author-less embed takes the company from the "# [Company](url)" heading', () => {
+    expect(one('headingCompany')).toMatchObject({
+      company: 'Abridge',
+      title: 'Member of Technical Staff - Intern',
+      locations: ['New York, NY', 'San Francisco, CA'],
+      url: 'https://job.northern.dev/abridge-member-of-technical-staff-intern-2a2eba55',
+      terms: ['Summer 2027'],
+      parseFailed: false,
+    });
+  });
+
   it('labeled plain text with markdown + angle-bracket URL', () => {
     expect(one('labeledText')).toMatchObject({
       company: 'Wealthsimple',

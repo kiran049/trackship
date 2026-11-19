@@ -14,14 +14,20 @@ export const ROW_GRID =
 interface Props {
   listing: Listing;
   status?: UserStatus;
+  /** In the signed-in user's tracker. */
+  tracked: boolean;
   now: number;
   onStatus: (id: string, status: UserStatus | undefined) => void;
+  onToggleApplied: (l: Listing) => void;
+  /** Called when the Apply link is clicked (it still opens normally). */
+  onApply: (l: Listing) => void;
 }
 
-export function ListingRow({ listing: l, status, now, onStatus }: Props) {
+export function ListingRow({ listing: l, status, tracked, now, onStatus, onToggleApplied, onApply }: Props) {
   const closed = l.status === 'closed';
   const fresh = isNew(l, now);
   const toggle = (s: UserStatus) => onStatus(l.id, status === s ? undefined : s);
+  const applied = status === 'applied' || tracked;
   const extraLocs = l.locations.length - 1;
 
   return (
@@ -112,10 +118,10 @@ export function ListingRow({ listing: l, status, now, onStatus }: Props) {
           <BookmarkIcon size={15} filled={status === 'saved'} />
         </ActionButton>
         <ActionButton
-          label={status === 'applied' ? 'Unmark applied' : 'Mark applied'}
-          active={status === 'applied'}
+          label={tracked ? 'In your tracker (click to remove)' : applied ? 'Unmark applied' : 'Mark applied'}
+          active={applied}
           tone="green"
-          onClick={() => toggle('applied')}
+          onClick={() => onToggleApplied(l)}
         >
           <CheckIcon size={15} />
         </ActionButton>
@@ -126,6 +132,7 @@ export function ListingRow({ listing: l, status, now, onStatus }: Props) {
           href={l.url}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={() => onApply(l)}
           class="ml-1.5 inline-flex h-7 items-center gap-1 rounded-md bg-fg px-2.5 text-xs font-medium text-bg transition-opacity hover:opacity-85"
         >
           Apply
