@@ -10,15 +10,15 @@
 //   DELETE /api/tracker/rows/{id}
 //   GET  /api/tracker.csv             download
 //   PUT  /api/tracker.csv             upload (replaces the tracker)
+//   DELETE /api/tracker               delete all of the user's tracker data
 //
 // Everything except /api/me and the sign-in routes needs a session.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
-import { AuthError, providersFromEnv, randomState, sessionSecret, signSession, verifySession, type ProviderId, type User } from './auth.ts';
-import { csvToRows, CsvImportError, MAX_ROWS, rowsToCsv, sanitizeRow } from './tracker-model.ts';
-import { createTrackerStore } from './tracker-store.ts';
+import { AuthError, providersFromEnv, randomState, sessionSecret, signSession, verifySession, type ProviderId, type User } from './auth.ts';import { csvToRows, CsvImportError, MAX_ROWS, rowsToCsv, sanitizeRow } from './tracker-model.ts';
+import { createTrackerStore, StorageLimitError } from './tracker-store.ts';
 
 export interface ApiOptions {
   env: Record<string, string | undefined>;
@@ -34,7 +34,11 @@ export type ApiHandler = (req: IncomingMessage, res: ServerResponse) => Promise<
 const SESSION_COOKIE = 'session';
 const STATE_COOKIE = 'oauth_state';
 const SESSION_MS = 30 * 86_400_000;
-const MAX_BODY = 1_000_000;
+/** Request bodies: one row is tiny; an upload may carry extra columns we drop. */
+const MAX_ROW_BODY = 16 * 1024;
+const MAX_UPLOAD_BODY = 1024 * 1024;
+/** Per account. Generous for a person clicking around; useless for scripted abuse. */
+const RATE_LIMITS = { write: { max: 120, windowMs: 60_000 }, upload: { max: 20, windowMs: 60 * 60_000 } } as const;
 
 class HttpError extends Error {
   constructor(
@@ -83,20 +87,43 @@ function send(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
+/** Sliding-window counter per key, in memory. */
+function createRateLimiter(now: () => number) {
+  const hits = new Map<string, number[]>();
+  return (key: string, { max, windowMs }: { max: number; windowMs: number }) => {
+    const t = now();
+    if (hits.size > 10_000) for (const [k, v] of hits) if (t - (v.at(-1) ?? 0) > 3_600_000) hits.delete(k);
+    const recent = (hits.get(key) ?? []).filter((x) => t - x < windowMs);
+    if (recent.length >= max) throw new HttpError(429, 'Too many changes too quickly. Wait a minute and try again.');
+    recent.push(t);
+    hits.set(key, recent);
+  };
+}
+
 function redirect(res: ServerResponse, location: string, setCookies: string[] = []) {
   res.writeHead(302, { location, 'set-cookie': setCookies });
   res.end();
 }
 
-async function readBody(req: IncomingMessage): Promise<string> {
+async function readBody(req: IncomingMessage, limit: number): Promise<Buffer> {
+  if (Number(req.headers['content-length']) > limit) throw new HttpError(413, `Too large (${Math.round(limit / 1024)} KB max).`);
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY) throw new HttpError(413, 'That file is too large (1 MB max).');
+    if (size > limit) throw new HttpError(413, `Too large (${Math.round(limit / 1024)} KB max).`);
     chunks.push(chunk as Buffer);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
+}
+
+/** A CSV is text: refuse binaries (images, archives, executables) before parsing anything. */
+function csvText(buf: Buffer): string {
+  if (buf.includes(0)) throw new HttpError(400, "That doesn't look like a CSV file.");
+  const text = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+  const replaced = text.length ? (text.match(/\ufffd/g)?.length ?? 0) / text.length : 0;
+  if (replaced > 0.01) throw new HttpError(400, "That doesn't look like a CSV file (save it as CSV UTF-8).");
+  return text;
 }
 
 const today = (now: number) => new Date(now).toISOString().slice(0, 10);
@@ -105,10 +132,14 @@ export function createApi(opts: ApiOptions): ApiHandler {
   const { env } = opts;
   const providers = providersFromEnv(env);
   const secret = sessionSecret(env, opts.dataDir);
-  const store = createTrackerStore(join(opts.dataDir, 'tracker'));
+  const storageMb = Number(env.TRACKER_STORAGE_MB);
+  const store = createTrackerStore(join(opts.dataDir, 'tracker'), {
+    totalLimitBytes: storageMb > 0 ? storageMb * 1024 * 1024 : undefined,
+  });
   const fetchImpl = opts.fetch ?? globalThis.fetch;
   const now = opts.now ?? Date.now;
   const log = opts.log ?? console.log;
+  const rateLimit = createRateLimiter(now);
 
   function requireUser(req: IncomingMessage): User {
     const user = verifySession(cookies(req)[SESSION_COOKIE], secret, now());
@@ -178,6 +209,12 @@ export function createApi(opts: ApiOptions): ApiHandler {
       return send(res, 200, { rows: await store.read(requireUser(req).id) });
     }
 
+    if (path === '/api/tracker' && method === 'DELETE') {
+      await store.remove(requireUser(req).id);
+      res.writeHead(204).end();
+      return;
+    }
+
     if (path === '/api/tracker.csv' && method === 'GET') {
       const rows = await store.read(requireUser(req).id);
       res.writeHead(200, {
@@ -188,11 +225,13 @@ export function createApi(opts: ApiOptions): ApiHandler {
       return;
     }
 
+    // Uploads are parsed into validated rows; only rows are stored, never the uploaded bytes.
     if (path === '/api/tracker.csv' && method === 'PUT') {
       const user = requireUser(req);
+      rateLimit(`upload:${user.id}`, RATE_LIMITS.upload);
       let parsed;
       try {
-        parsed = csvToRows(await readBody(req));
+        parsed = csvToRows(csvText(await readBody(req, MAX_UPLOAD_BODY)));
       } catch (e) {
         if (e instanceof CsvImportError) throw new HttpError(400, e.message);
         throw e;
@@ -204,7 +243,13 @@ export function createApi(opts: ApiOptions): ApiHandler {
     const rowMatch = path.match(/^\/api\/tracker\/rows\/([^/]+)$/);
     if (rowMatch && (method === 'PUT' || method === 'DELETE')) {
       const user = requireUser(req);
-      const id = decodeURIComponent(rowMatch[1]!);
+      rateLimit(`write:${user.id}`, RATE_LIMITS.write);
+      let id: string;
+      try {
+        id = decodeURIComponent(rowMatch[1]!);
+      } catch {
+        throw new HttpError(400, 'Bad row id.');
+      }
       if (method === 'DELETE') {
         await store.update(user.id, (rows) => ({ rows: rows.filter((r) => r.id !== id), result: null }));
         res.writeHead(204).end();
@@ -212,10 +257,12 @@ export function createApi(opts: ApiOptions): ApiHandler {
       }
       let body: unknown;
       try {
-        body = JSON.parse(await readBody(req));
-      } catch {
+        body = JSON.parse((await readBody(req, MAX_ROW_BODY)).toString('utf8'));
+      } catch (e) {
+        if (e instanceof HttpError) throw e;
         throw new HttpError(400, 'Expected a JSON row.');
       }
+      if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Expected a JSON row.');
       const row = sanitizeRow({ ...(body as Record<string, unknown>), id });
       if (!row || row.id !== id) throw new HttpError(400, 'A row needs a company or role, and a valid id.');
       row.updated ||= today(now());
@@ -235,6 +282,7 @@ export function createApi(opts: ApiOptions): ApiHandler {
     const isAuth = url.pathname.startsWith('/auth/');
     if (!isAuth && !url.pathname.startsWith('/api/')) return false;
     res.setHeader('cache-control', 'no-store');
+    res.setHeader('x-content-type-options', 'nosniff'); // the CSV download must never be sniffed as HTML
     try {
       await (isAuth ? auth(req, res, url) : api(req, res, url));
     } catch (e) {
@@ -242,6 +290,8 @@ export function createApi(opts: ApiOptions): ApiHandler {
         res.end();
       } else if (e instanceof HttpError) {
         send(res, e.status, { error: e.message });
+      } else if (e instanceof StorageLimitError) {
+        send(res, 413, { error: e.message });
       } else {
         log('[api] request failed', url.pathname, e);
         send(res, 500, { error: 'Something went wrong on the server.' });

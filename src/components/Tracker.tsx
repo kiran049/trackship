@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Listing } from '../../ingest/types.ts';
-import { ROUND_STAGES, STAGES, type Stage, type TrackerRow } from '../../server/tracker-model.ts';
+import { LIMITS, ROUND_STAGES, STAGES, type Stage, type TrackerRow } from '../../server/tracker-model.ts';
 import { companyHue } from '../lib/sources.ts';
 import type { Tracker } from '../lib/tracker.ts';
 import { ArrowUpRightIcon, DownloadIcon, GitHubIcon, GoogleIcon, UploadIcon, XIcon } from './icons.tsx';
@@ -60,8 +60,7 @@ function SignIn({ providers, error }: { providers: { id: string; label: string }
     <div class="mx-auto mt-12 max-w-sm rounded-xl border border-line bg-surface px-6 py-8 text-center">
       <p class="text-[15px] font-semibold tracking-tight text-fg">Track your applications</p>
       <p class="mt-1.5 text-[13px] leading-relaxed text-muted">
-        Keep one spreadsheet of where each application stands: waiting, OA, interview rounds, offer. Clicking Apply adds a row. Download
-        it as CSV anytime.
+        Keep one spreadsheet of where each application stands: waiting, OA, interview rounds, offer. Clicking Apply on Listings page adds the listing to the tracker.
       </p>
       {error && <p class="mt-4 rounded-lg bg-rose-500/10 px-3 py-2 text-[13px] text-rose-500">{error}</p>}
       {providers.length ? (
@@ -82,7 +81,12 @@ function SignIn({ providers, error }: { providers: { id: string; label: string }
           Sign-in isn't set up on this server yet. The site owner needs to add Google or GitHub OAuth credentials.
         </p>
       )}
-      <p class="mt-4 text-[11.5px] text-subtle">Only your name and profile picture are used. Browsing listings never needs an account.</p>
+      <p class="mt-4 text-[11.5px] text-subtle">
+        Only your name and profile picture are used. Browsing listings never needs an account.{' '}
+        <a href="/privacy-policy" class="underline underline-offset-2 hover:text-fg">
+          Privacy policy
+        </a>
+      </p>
     </div>
   );
 }
@@ -208,6 +212,24 @@ function Table({ tracker, rows, untrackedApplied }: { tracker: Tracker; rows: Tr
           </ul>
         </div>
       )}
+
+      <p class="mt-6 text-center text-[12px] text-subtle">
+        <button
+          type="button"
+          onClick={() =>
+            confirm(
+              `Delete all your tracker data${rows.length ? ` (${rows.length} application${rows.length === 1 ? '' : 's'})` : ''} from our server? This can't be undone. Download a CSV first if you want a copy.`,
+            ) && void tracker.deleteAll()
+          }
+          class="underline decoration-line-strong underline-offset-2 hover:text-rose-500"
+        >
+          Delete my tracker data
+        </button>
+        {' · '}
+        <a href="/privacy-policy" class="underline decoration-line-strong underline-offset-2 hover:text-fg">
+          Privacy policy
+        </a>
+      </p>
     </>
   );
 }
@@ -342,7 +364,7 @@ function Row({ row, onSave, onRemove }: { row: TrackerRow; onSave: (r: TrackerRo
         aria-label="Notes"
         placeholder="Notes"
         value={notes}
-        maxLength={2000}
+        maxLength={LIMITS.notes}
         onInput={(e) => setNotes((e.target as HTMLInputElement).value)}
         onBlur={commitNotes}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}

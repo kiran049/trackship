@@ -11,7 +11,7 @@ import { csvToRows, parseStage, rowsToCsv, sanitizeRow, type TrackerRow } from '
 
 describe('csv', () => {
   it('parses quotes, escaped quotes, embedded newlines, CRLF, and a BOM', () => {
-    expect(parseCsv('﻿a,b\r\n"x, y","he said ""hi"""\n"line1\nline2",\n')).toEqual([
+    expect(parseCsv('\ufeffa,b\r\n"x, y","he said ""hi"""\n"line1\nline2",\n')).toEqual([
       ['a', 'b'],
       ['x, y', 'he said "hi"'],
       ['line1\nline2', ''],

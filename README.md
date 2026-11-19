@@ -51,6 +51,8 @@ The **Tracker** tab is a small per-user spreadsheet of applications: company, ro
 
 - Signed in, clicking **Apply** or **✓** on a listing adds it to the tracker as "Waiting for reply". Un-checking ✓ removes it (asking first if it has progress or notes).
 - **Download CSV** / **Upload CSV**. Upload replaces the tracker and accepts your own spreadsheet as long as it has a header row with at least `Company` or `Role` (also recognized: `Position`, `Title`, `Status`/`Stage`, `Round`, `Date Applied`, `Notes`, `Link`/`URL`, `Location`). Other columns are ignored; free-form statuses like "Technical round 2" or "HackerRank OA" are mapped to the closest stage.
+- Uploads are never stored as-is: they're parsed into the fixed tracker columns, every field is validated (plain one-line text with control/bidi/zero-width characters removed, http(s)-only links, real dates, length caps), and a fresh CSV is written from those rows. Binary files are refused, cells that spreadsheets would run as formulas are neutralized, and the download is served as an attachment with `nosniff`.
+- Limits so the tracker can't be used as free storage: 1,000 rows and 512 KB per user (a real full season is ~300 KB), `TRACKER_STORAGE_MB` (default 500) for all users together, 120 edits/min and 20 uploads/hour per account. See `server/hardening.test.ts`.
 - Accounts are OAuth only (Google, GitHub); no passwords, no user table. A user is `<provider>-<provider user id>`, so a Google and a GitHub login are separate trackers. Only the name and avatar are read.
 
 Setup (each provider is optional):
@@ -307,6 +309,8 @@ Astro renders a static shell; one Preact island (about 28 KB of JS) loads `listi
 - Filter state lives in the URL, so a filtered view can be bookmarked or shared.
 - Company logos (see above), with a letter avatar as fallback.
 - Live updates: while the server is refreshing, the header pill says *Refreshing…*. When the new data lands, it's swapped in without a reload, keeping your filters and scroll position.
+- `/feedback`: pick a topic (new internship source, bug, feature request, other) and write a message; **Send** opens the visitor's own email app addressed to support@trackship.tech (with a **Copy message** fallback). Nothing is sent to or stored on the server.
+- `/privacy-policy`: written against what the code actually does (`src/pages/privacy-policy.astro` names the files each section describes). Update it when data handling changes.
 - Dark by default with a light toggle. Dense table on desktop, cards on mobile. Rows render incrementally as you scroll.
 
 ## Not done yet

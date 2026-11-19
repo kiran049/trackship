@@ -1,29 +1,17 @@
 ---
-import '../styles/global.css';
 import App from '../components/App.tsx';
+import SiteFooter from '../components/SiteFooter.astro';
+import Base from '../layouts/Base.astro';
 
 const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
 const feedUrl = `${base}data/listings.json`;
 ---
 
-<!doctype html>
-<html lang="en" class="dark">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>SWE Internship Tracker</title>
-    <meta name="description" content="Software engineering internships from Simplify, community lists, Discord and company job boards, in one fast feed." />
-    <meta name="theme-color" content="#08080a" media="(prefers-color-scheme: dark)" />
-    <meta name="theme-color" content="#fbfbfc" media="(prefers-color-scheme: light)" />
-    <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
-    <link rel="preload" href={feedUrl} as="fetch" crossorigin="anonymous" />
-    <script is:inline>
-      try {
-        if (localStorage.getItem('theme') === 'light') document.documentElement.classList.remove('dark');
-      } catch {}
-    </script>
-  </head>
-  <body class="font-sans">
-    <App client:load feedUrl={feedUrl} />
-  </body>
-</html>
+<Base
+  title="SWE Internship Tracker"
+  description="Software engineering internships from Simplify, community lists, Discord and company job boards, in one fast feed."
+  preload={feedUrl}
+>
+  <App client:load feedUrl={feedUrl} />
+  <SiteFooter />
+</Base>

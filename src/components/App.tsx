@@ -235,6 +235,12 @@ export default function App({ feedUrl }: { feedUrl: string }) {
               {refreshing ? 'Refreshing…' : `Updated ${longAgo(feed.generatedAt, now)}`}
             </span>
           )}
+          <a
+            href="/feedback"
+            class="inline-flex h-8 items-center rounded-lg border border-line px-2.5 text-[13px] text-muted hover:border-line-strong hover:text-fg"
+          >
+            Feedback
+          </a>
           <button
             type="button"
             onClick={toggleTheme}

@@ -46,10 +46,12 @@ export const unescapeCell = (v: string) => (/^'[=+\-@\t\r]/.test(v) ? v.slice(1)
 
 function cell(v: string): string {
   const s = FORMULA_START.test(v) ? `'${v}` : v;
-  return /[",\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
+  // Quote on ";" too: Excel in semicolon-separator locales splits unquoted
+  // cells there, and "x;=HYPERLINK(...)" would become a formula cell.
+  return /[",;\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 /** CSV with a UTF-8 BOM so Excel reads non-ASCII names correctly. */
 export function toCsv(rows: string[][]): string {
-  return `﻿${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
+  return `\ufeff${rows.map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 }

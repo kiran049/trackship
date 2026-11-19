@@ -1,0 +1,123 @@
+---
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import Base from '../layouts/Base.astro';
+
+// Keep this in step with the code. Each section names what it describes:
+// localStorage (src/lib/storage.ts), cookies + sign-in (server/api.ts, server/auth.ts),
+// tracker files (server/tracker-store.ts), logos (ingest/logo-url.ts), feedback (src/components/FeedbackForm.tsx).
+const updated = 'November 19, 2026';
+const email = 'support@trackship.tech';
+---
+
+<Base title="Privacy Policy · TrackShip" description="What TrackShip collects, why, and how to delete it.">
+  <SiteHeader />
+  <main
+    class="mx-auto max-w-3xl px-4 pt-6 pb-16 text-[14.5px] leading-relaxed text-muted sm:px-6 [&_a]:text-fg [&_a]:underline [&_a]:decoration-line-strong [&_a]:underline-offset-2 hover:[&_a]:decoration-fg [&_code]:rounded [&_code]:bg-surface-2 [&_code]:px-1 [&_code]:py-px [&_code]:text-[13px] [&_code]:text-fg [&_h2]:mt-10 [&_h2]:mb-3 [&_h2]:text-[16px] [&_h2]:font-semibold [&_h2]:tracking-tight [&_h2]:text-fg [&_li]:mt-1.5 [&_p]:mt-3 [&_strong]:font-medium [&_strong]:text-fg [&_ul]:mt-3 [&_ul]:list-disc [&_ul]:pl-5"
+  >
+    <h1 class="text-[22px] font-semibold tracking-tight text-fg">Privacy Policy</h1>
+    <p class="!mt-1.5 text-[13px] text-subtle">Last updated {updated}</p>
+
+    <p>
+      TrackShip (<a href="https://trackship.tech">trackship.tech</a>, "we") lists software engineering internships and offers an optional
+      application tracker. We collect as little as we can. We have no ads and no analytics, and we don't sell or share your information.
+    </p>
+
+    <h2>The short version</h2>
+    <ul>
+      <li>Browsing listings needs no account, and we set no cookies.</li>
+      <li>Your saved, applied, and hidden marks and your theme stay in your browser. They are never sent to us.</li>
+      <li>
+        If you sign in to use the tracker, we keep your Google or GitHub account ID, name, and profile picture link, plus whatever you put in
+        the tracker. You can download or delete it anytime.
+      </li>
+      <li>Feedback is a normal email from your own email app. Nothing about it passes through our website.</li>
+    </ul>
+
+    <h2>Browsing without an account</h2>
+    <p>
+      Your browser downloads the page and the listings file from our server. We don't log who you are or what you look at.
+    </p>
+
+    <h2>Content loaded from other sites</h2>
+    <ul>
+      <li>
+        <strong>Company logos</strong> come from Google's favicon service (<code>www.google.com/s2/favicons</code>). Your browser asks Google
+        for each logo, so Google receives your IP address and the company's website name. We tell your browser not to send which page you're
+        on. Google's <a href="https://policies.google.com/privacy" rel="noopener noreferrer">privacy policy</a> applies to those requests.
+      </li>
+      <li>
+        <strong>Apply links and source badges</strong> take you to other websites (company job pages, GitHub, Discord, and others), which have
+        their own privacy policies.
+      </li>
+      <li>
+        <strong>Your profile picture</strong>, when signed in, loads from Google or GitHub.
+      </li>
+    </ul>
+
+    <h2>Signing in</h2>
+    <p>
+      The application tracker requires signing in with Google or GitHub. We don't have passwords or our own accounts. When you sign in:
+    </p>
+    <ul>
+      <li>
+        <strong>Google</strong>: we ask only for your basic profile (the <code>openid</code> and <code>profile</code> permissions). We don't ask
+        for your email address.
+      </li>
+      <li><strong>GitHub</strong>: we ask for no permissions. We read only your public profile.</li>
+      <li>
+        From either one we keep only your <strong>account ID, display name, and profile picture link</strong>. The access token Google or
+        GitHub gives us is used once to read those and then discarded. We can't see your email, repositories, or anything else in your
+        account.
+      </li>
+    </ul>
+    <p>Signing in uses two cookies, both inaccessible to scripts on the page:</p>
+    <ul>
+      <li>
+        <code>session</code>: keeps you signed in for 30 days, or until you sign out. It holds your account ID, name, and picture link,
+        signed so it can't be altered.
+      </li>
+      <li><code>oauth_state</code>: lasts 10 minutes while you sign in, to protect against forged sign-in requests.</li>
+    </ul>
+    <p>A Google sign-in and a GitHub sign-in are separate accounts with separate trackers.</p>
+
+    <h2>Your tracker data</h2>
+    <p>
+      What you put in the tracker (companies, roles, locations, links, statuses, interview rounds, dates, and notes) is stored on our server as
+      a file tied to your account ID. Only you can see it through the site. We don't share it, and we only access it if that's needed to keep
+      the site running or fix a problem.
+    </p>
+    <ul>
+      <li><strong>Download</strong> it anytime as a CSV file from the Tracker tab.</li>
+      <li>
+        <strong>Delete</strong> it anytime: <strong>Delete my tracker data</strong> at the bottom of the Tracker tab erases the file from our
+        server immediately. Removing rows one by one works too.
+      </li>
+      <li>We keep it until you delete it. Signing out doesn't delete it.</li>
+    </ul>
+
+    <h2>Feedback</h2>
+    <p>
+      The <a href="/feedback">feedback page</a> doesn't send anything to our server. It opens your own email app with a message
+      to <a href={`mailto:${email}`}>{email}</a>, and you choose whether to send it. 
+    </p>
+
+    <h2>Listings</h2>
+    <p>
+      Listings are compiled from public sources: community internship lists on GitHub, company job boards, and job posts shared in the
+      northern.dev Discord community. For Discord posts we show the job's details and a link to the original message, not who posted it.
+    </p>
+
+    <h2>Children</h2>
+    <p>TrackShip is meant for students and job seekers, not children under 13, and we don't knowingly collect information from them.</p>
+
+    <h2>Changes</h2>
+    <p>If this policy changes, we'll update it here and change the date at the top.</p>
+
+    <h2>Contact</h2>
+    <p>
+      Questions, or want something deleted? Email <a href={`mailto:${email}`}>{email}</a>.
+    </p>
+  </main>
+  <SiteFooter />
+</Base>

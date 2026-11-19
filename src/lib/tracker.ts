@@ -20,6 +20,8 @@ export interface Tracker {
   save(row: TrackerRow): void;
   remove(id: string): void;
   upload(file: File): Promise<string | null>;
+  /** Erase the user's tracker file on the server. */
+  deleteAll(): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -130,6 +132,12 @@ export function useTracker(): Tracker {
     return `Imported ${body.rows.length} row${body.rows.length === 1 ? '' : 's'}${body.skipped ? ` (${body.skipped} empty skipped)` : ''}.`;
   }, []);
 
+  const deleteAll = useCallback(async () => {
+    const res = await fetch('/api/tracker', { method: 'DELETE' }).catch(() => null);
+    if (res?.ok) setRows([]);
+    else setError(res ? await errorOf(res) : "Couldn't reach the server.");
+  }, []);
+
   const signOut = useCallback(async () => {
     await fetch('/auth/logout', { method: 'POST' }).catch(() => {});
     setAccount((a) => (a ? { ...a, user: null } : a));
@@ -145,6 +153,7 @@ export function useTracker(): Tracker {
     save,
     remove,
     upload,
+    deleteAll,
     signOut,
   };
 }

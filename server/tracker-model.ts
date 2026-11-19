@@ -36,7 +36,13 @@ export interface TrackerRow {
   notes: string;
 }
 
-export const MAX_ROWS = 2000;
+/**
+ * Limits keep the tracker a tracker, not free file storage. A real row is
+ * ~300 bytes; these allow a heavy season (1,000 applications) with room to
+ * spare, and the store separately caps each user's file (MAX_FILE_BYTES in
+ * tracker-store.ts) and all trackers together.
+ */
+export const MAX_ROWS = 1000;
 
 const COLUMNS: { key: keyof TrackerRow; header: string; aliases: string[] }[] = [
   { key: 'company', header: 'Company', aliases: ['company', 'employer', 'organization', 'organisation', 'companyname'] },
@@ -51,7 +57,7 @@ const COLUMNS: { key: keyof TrackerRow; header: string; aliases: string[] }[] = 
   { key: 'id', header: 'ID', aliases: ['id', 'listingid'] },
 ];
 
-const LIMITS: Partial<Record<keyof TrackerRow, number>> = { company: 200, role: 300, location: 300, url: 2000, notes: 2000 };
+export const LIMITS = { company: 120, role: 200, location: 200, url: 600, notes: 500 } as const;
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
 
@@ -75,21 +81,36 @@ export function parseStage(text: string): { status: Stage; round: number | null 
   return { status, round: ROUND_STAGES.has(status) && n >= 1 ? n : null };
 }
 
+/** YYYY-MM-DD between 2000 and 2100, or ''. */
 function isoDate(v: unknown): string {
   if (typeof v !== 'string' || !v.trim()) return '';
-  const s = v.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s))) return s;
-  const t = Date.parse(s);
-  return Number.isNaN(t) ? '' : new Date(t).toISOString().slice(0, 10);
+  const s = v.trim().slice(0, 40);
+  const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T00:00:00Z` : s);
+  if (Number.isNaN(t)) return '';
+  const iso = new Date(t).toISOString().slice(0, 10);
+  return iso >= '2000-01-01' && iso <= '2100-12-31' ? iso : '';
 }
 
-const str = (v: unknown, max: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : '');
+// Control characters (incl. tabs and newlines: every field is one line),
+// bidi overrides/isolates that make text display differently than it reads,
+// and zero-width characters that hide content.
+const UNSAFE_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u2069\ufeff\ufff9-\ufffb]/g;
 
-/** Only http(s) links, so a row can never carry a javascript: URL into an href. */
+/** Plain one-line text: unsafe characters removed, whitespace collapsed, length capped. */
+export function cleanField(v: unknown, max: number): string {
+  if (typeof v !== 'string' && typeof v !== 'number') return '';
+  return String(v).slice(0, max * 4).replace(UNSAFE_CHARS, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+const str = cleanField;
+
+/** Only http(s) links, so a row can never carry a javascript: URL into an href. Over-long links are dropped, not cut. */
 function httpUrl(v: unknown): string {
-  const s = str(v, LIMITS.url!);
+  const s = str(v, LIMITS.url + 1);
+  if (s.length > LIMITS.url) return '';
   try {
-    return /^https?:$/.test(new URL(s).protocol) ? s : '';
+    const u = new URL(s);
+    return /^https?:$/.test(u.protocol) && !u.username && !u.password ? s : '';
   } catch {
     return '';
   }
@@ -100,8 +121,8 @@ export const newRowId = () => `r-${Math.random().toString(36).slice(2, 10)}`;
 
 /** Validate and normalize anything that claims to be a row. Returns null if it has neither company nor role. */
 export function sanitizeRow(input: Record<string, unknown>): TrackerRow | null {
-  const company = str(input.company, LIMITS.company!);
-  const role = str(input.role, LIMITS.role!);
+  const company = str(input.company, LIMITS.company);
+  const role = str(input.role, LIMITS.role);
   if (!company && !role) return null;
   const known = STAGES.includes(input.status as Stage);
   const parsed = known ? { status: input.status as Stage, round: null } : parseStage(str(input.status, 100));
@@ -116,13 +137,13 @@ export function sanitizeRow(input: Record<string, unknown>): TrackerRow | null {
     id,
     company,
     role,
-    location: str(input.location, LIMITS.location!),
+    location: str(input.location, LIMITS.location),
     url: httpUrl(input.url),
     status: parsed.status,
     round,
     applied: isoDate(input.applied),
     updated: isoDate(input.updated),
-    notes: str(input.notes, LIMITS.notes!),
+    notes: str(input.notes, LIMITS.notes),
   };
 }
 

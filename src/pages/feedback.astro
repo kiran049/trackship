@@ -1,0 +1,19 @@
+---
+import FeedbackForm from '../components/FeedbackForm.tsx';
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Feedback · TrackShip" description="Suggest an internship source, report a bug, or request a feature.">
+  <SiteHeader />
+  <main class="mx-auto max-w-3xl px-4 pt-6 pb-16 sm:px-6">
+    <h1 class="text-[22px] font-semibold tracking-tight text-fg">Feedback</h1>
+    <p class="mt-1.5 mb-7 text-[14px] leading-relaxed text-muted">
+      Know a list or job board we should pull from? Found a listing with the wrong company, or a link that doesn't work? Want the tracker to do
+      something it doesn't? Tell us. Anything goes.
+    </p>
+    <FeedbackForm client:load />
+  </main>
+  <SiteFooter />
+</Base>
