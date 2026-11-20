@@ -200,6 +200,7 @@ const base = atsSource({
   id: 'workday',
   label: 'Workday',
   concurrency: 1,
+  prefixOf: (company) => parseWorkdayUrl(company.token)?.tenant ?? company.token,
   fetchBoard: (ctx, company) => fetchWorkdaySite(ctx.fetch, company, ctx.now, { log: ctx.log }),
 });
 

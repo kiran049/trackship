@@ -40,6 +40,11 @@ export function atsSource(opts: {
   label: string;
   /** Boards fetched at once (default 4). */
   concurrency?: number;
+  /**
+   * The externalId prefix of a company's listings (default `${token}`), so a
+   * board that fails this run keeps its listings open instead of closing them.
+   */
+  prefixOf?: (company: WatchedCompany) => string;
   fetchBoard: (ctx: SourceContext, company: WatchedCompany) => Promise<RawListing[]>;
 }): Source {
   return {
@@ -50,18 +55,24 @@ export function atsSource(opts: {
     async fetch(ctx) {
       const companies = loadCompanies().filter((c) => c.ats === opts.id);
       const failed: string[] = [];
+      const reasons: string[] = [];
       const results = await mapLimit(companies, opts.concurrency ?? 4, async (c) => {
         try {
           return await opts.fetchBoard(ctx, c);
         } catch (e) {
-          failed.push(`${c.token}:`);
-          ctx.log(`  ${c.name} (${c.token}) failed: ${e instanceof Error ? e.message : e}`);
+          const reason = e instanceof Error ? e.message : String(e);
+          failed.push(`${opts.prefixOf?.(c) ?? c.token}:`);
+          reasons.push(`${c.name}: ${reason.slice(0, 160)}`);
+          ctx.log(`  ${c.name} (${c.token}) failed: ${reason}`);
           return [];
         }
       });
       const listings = results.flat();
       ctx.log(`${companies.length} board(s), ${listings.length} matching internship(s), ${failed.length} failed`);
-      if (companies.length && failed.length === companies.length) throw new Error('every board failed');
+      // Say why, not just that: this message is what the feed (and the page) shows.
+      if (companies.length && failed.length === companies.length) {
+        throw new Error(`every board failed, e.g. ${reasons.slice(0, 3).join(' | ')}`);
+      }
       return { listings, preservePrefixes: failed };
     },
   };

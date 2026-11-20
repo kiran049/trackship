@@ -43,11 +43,20 @@ async function main() {
     const prev = state.sources[source.id] ?? { entries: {}, scratch: {} };
     state.sources[source.id] = prev;
 
-    let runnable = only.length && !only.includes(source.id) ? 'not in SOURCES' : source.enabled(env);
-    if (runnable === true && source.due) runnable = source.due(env, prev.scratch, now);
-    if (runnable !== true) {
-      log(`skipped: ${runnable}`);
-      runInfo.push({ id: source.id, label: source.label, status: 'skipped', message: runnable, count: Object.keys(prev.entries).length });
+    const enabled = only.length && !only.includes(source.id) ? 'not in SOURCES' : source.enabled(env);
+    const due = enabled === true && source.due ? source.due(env, prev.scratch, now) : true;
+    if (enabled !== true || due !== true) {
+      const count = Object.keys(prev.entries).length;
+      const reason = enabled !== true ? enabled : (due as string);
+      log(`skipped: ${reason}`);
+      // Waiting for its own schedule: keep reporting how the last real run went,
+      // so a failure stays visible (and explains a count of 0) until the next run.
+      const last = enabled === true ? prev.lastRun : undefined;
+      if (last?.status === 'error') {
+        runInfo.push({ id: source.id, label: source.label, status: 'error', message: `${last.message} (at ${last.at}; ${reason})`, count });
+      } else {
+        runInfo.push({ id: source.id, label: source.label, status: 'skipped', message: reason, count });
+      }
       continue;
     }
 
@@ -56,12 +65,14 @@ async function main() {
       const result = await source.fetch({ env, state: prev.scratch, log, fetch: globalThis.fetch, now });
       prev.entries = reconcile(prev.entries, result, source, now);
       prev.lastSuccessAt = now.toISOString();
+      prev.lastRun = { at: now.toISOString(), status: 'ok' };
       const count = Object.keys(prev.entries).length;
       log(`ok: ${result.listings.length} fetched, ${count} stored (${((Date.now() - t0) / 1000).toFixed(1)}s)`);
       runInfo.push({ id: source.id, label: source.label, status: 'ok', count });
     } catch (e) {
       // Keep previous entries untouched so a transient failure doesn't close everything.
       const message = e instanceof Error ? e.message : String(e);
+      prev.lastRun = { at: now.toISOString(), status: 'error', message };
       log(`error: ${message}`);
       runInfo.push({ id: source.id, label: source.label, status: 'error', message, count: Object.keys(prev.entries).length });
     }

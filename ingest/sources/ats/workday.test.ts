@@ -127,3 +127,40 @@ describe('workday schedule', () => {
     expect(workday.due!({ WORKDAY_FORCE: '1' }, state, NOW)).toBe(true);
   });
 });
+
+describe('workday failures', () => {
+  const withWatchlist = async (companies: object[], fn: () => Promise<void>) => {
+    const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = await mkdtemp(join(tmpdir(), 'wd-'));
+    const saved = process.env.COMPANIES_PATH;
+    process.env.COMPANIES_PATH = join(dir, 'companies.json');
+    await writeFile(process.env.COMPANIES_PATH, JSON.stringify(companies));
+    try {
+      await fn();
+    } finally {
+      if (saved === undefined) delete process.env.COMPANIES_PATH;
+      else process.env.COMPANIES_PATH = saved;
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+  const blocked = (async () => new Response('<html>Access denied</html>', { status: 403 })) as unknown as typeof fetch;
+  const ctx = (f: typeof fetch) => ({ env: {}, state: {}, log: () => {}, fetch: f, now: NOW });
+
+  it('says why when every site fails', async () => {
+    await withWatchlist([company], async () => {
+      await expect(workday.fetch(ctx(blocked))).rejects.toThrow(/every board failed, e\.g\. NVIDIA: HTTP 403/);
+    });
+  });
+
+  it("keeps a failed site's listings open (prefix is the tenant, not the URL)", async () => {
+    const other = { name: 'Intel', ats: 'workday', token: 'https://intel.wd1.myworkdayjobs.com/External' };
+    const intelOnly = (async (url: string) =>
+      url.includes('intel') ? Response.json({ total: 0, facets: [], jobPostings: [] }) : new Response('nope', { status: 403 })) as unknown as typeof fetch;
+    await withWatchlist([company, other], async () => {
+      const res = await workday.fetch(ctx(intelOnly));
+      expect(res.preservePrefixes).toEqual(['nvidia:']);
+    });
+  });
+});

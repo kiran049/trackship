@@ -25,6 +25,8 @@ export interface SourceState {
   /** Free-form per-source data (cursors, caches). */
   scratch: Record<string, unknown>;
   lastSuccessAt?: string;
+  /** Outcome of the last run that actually fetched, so it stays visible while the source waits for its schedule. */
+  lastRun?: { at: string; status: 'ok' | 'error'; message?: string };
 }
 
 export interface State {
