@@ -53,6 +53,8 @@ export interface IngestRunner {
   status: IngestStatus;
   start(): void;
   stop(): void;
+  /** Run as soon as possible (after the current run, if one is going), e.g. when new data was uploaded. */
+  runSoon(): void;
 }
 
 export function createIngestRunner({ feedPath, intervalMs, log, timeoutMs = 15 * MINUTE }: IngestRunnerOptions): IngestRunner {
@@ -60,6 +62,7 @@ export function createIngestRunner({ feedPath, intervalMs, log, timeoutMs = 15 *
   let timer: NodeJS.Timeout | undefined;
   let child: ChildProcess | undefined;
   let stopped = false;
+  let rerun = false;
 
   const scheduleIn = (ms: number) => {
     clearTimeout(timer);
@@ -109,7 +112,11 @@ export function createIngestRunner({ feedPath, intervalMs, log, timeoutMs = 15 *
       status.lastFinishedAt = new Date().toISOString();
       status.lastExitCode = code;
       const secs = ((Date.now() - t0) / 1000).toFixed(0);
-      if (code === 0) {
+      if (rerun) {
+        rerun = false;
+        log(`done in ${secs}s; running again for data that arrived meanwhile`);
+        scheduleIn(0);
+      } else if (code === 0) {
         log(`done in ${secs}s, next run in ${Math.round(intervalMs / MINUTE)} min`);
         scheduleIn(intervalMs);
       } else {
@@ -123,6 +130,10 @@ export function createIngestRunner({ feedPath, intervalMs, log, timeoutMs = 15 *
   return {
     status,
     start: () => void scheduleFromFeedAge(),
+    runSoon() {
+      if (status.running) rerun = true;
+      else scheduleIn(1000);
+    },
     stop() {
       stopped = true;
       clearTimeout(timer);

@@ -9,6 +9,8 @@
   "scripts": {
     "dev": "astro dev",
     "ingest": "tsx --env-file-if-exists=.env ingest/run.ts",
+    "push:workday": "tsx --env-file-if-exists=.env ingest/push-workday.ts",
+    "schedule:workday": "tsx --env-file-if-exists=.env ingest/schedule-workday.ts",
     "build": "astro build",
     "start": "node --import tsx server/index.ts",
     "preview": "astro build && node --import tsx server/index.ts",

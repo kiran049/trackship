@@ -9,14 +9,20 @@
 //   - one site at a time, a pause between requests, our honest user agent
 //   - every WORKDAY_INTERVAL_HOURS (default 3), not every ingest run
 //
+// WORKDAY_MODE=upload makes this source never contact Workday and instead apply
+// the latest `npm run push:workday` upload (see workday-upload.ts): for servers
+// whose IP Workday refuses with 429.
+//
 // Watchlist entries use the career site URL as the token, copied from the browser:
 //   { "name": "NVIDIA", "ats": "workday", "token": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite" }
 
-import { fetchJson } from '../../http.ts';
+import { fetchJson, HttpError } from '../../http.ts';
+import { dataDir } from '../../paths.ts';
 import { splitLocations } from '../../normalize/location.ts';
 import { termsFromText } from '../../normalize/terms.ts';
 import type { RawListing, Source } from '../../types.ts';
 import { atsSource, isTechInternship, type WatchedCompany } from './common.ts';
+import { readUpload, uploadVersion } from './workday-upload.ts';
 
 const PAGE_SIZE = 20; // Workday's maximum
 const MAX_PAGES = 15; // 300 postings per site per run
@@ -194,27 +200,64 @@ export async function fetchWorkdaySite(
 interface WorkdayScratch {
   /** Earliest time (ISO) of the next Workday run. */
   nextRunAt?: string;
+  /** Upload mode: version (mtime) of the last upload already applied. */
+  appliedUpload?: number;
 }
+
+/** WORKDAY_MODE=upload: never contact Workday; apply what `npm run push:workday` uploaded. */
+const uploadMode = (env: Record<string, string | undefined>) => env.WORKDAY_MODE === 'upload';
+
+/**
+ * All Workday career sites share Workday's front door, and a 429 from it applies
+ * to this server as a whole, not one employer. So the first 429 ends the run
+ * and we wait at least a day (longer if Workday's Retry-After says so).
+ */
+export const RATE_LIMIT_BACKOFF_MS = 24 * 3_600_000;
+const isRateLimited = (e: unknown): e is HttpError => e instanceof HttpError && e.status === 429;
 
 const base = atsSource({
   id: 'workday',
   label: 'Workday',
   concurrency: 1,
   prefixOf: (company) => parseWorkdayUrl(company.token)?.tenant ?? company.token,
+  stopOn: isRateLimited,
   fetchBoard: (ctx, company) => fetchWorkdaySite(ctx.fetch, company, ctx.now, { log: ctx.log }),
 });
 
 export const workday: Source = {
   ...base,
+  enabled: (env) => (env.WORKDAY_ENABLED === '0' ? 'turned off (WORKDAY_ENABLED=0)' : true),
   due(env, state, now) {
+    if (uploadMode(env)) {
+      const version = uploadVersion(dataDir(env));
+      if (version === null) return 'waiting for the first upload (npm run push:workday)';
+      return version !== (state as WorkdayScratch).appliedUpload ? true : `waiting for the next upload (last one ${new Date(version).toISOString()})`;
+    }
     if (env.WORKDAY_FORCE === '1') return true;
     const next = (state as WorkdayScratch).nextRunAt;
     return !next || Date.parse(next) <= now.getTime() ? true : `next run after ${next} (WORKDAY_FORCE=1 to run now)`;
   },
   async fetch(ctx) {
+    const state = ctx.state as WorkdayScratch;
+    if (uploadMode(ctx.env)) {
+      const dir = dataDir(ctx.env);
+      const version = uploadVersion(dir);
+      const upload = readUpload(dir);
+      if (!upload || version === null) throw new Error('no upload to apply (npm run push:workday)');
+      state.appliedUpload = version;
+      ctx.log(`applying upload fetched ${upload.fetchedAt}: ${upload.listings.length} listing(s)`);
+      return { listings: upload.listings, preservePrefixes: upload.preservePrefixes };
+    }
     const hours = Number(ctx.env.WORKDAY_INTERVAL_HOURS);
     const interval = (Number.isFinite(hours) && hours >= 1 ? hours : 3) * 3_600_000;
-    (ctx.state as WorkdayScratch).nextRunAt = new Date(ctx.now.getTime() + interval).toISOString();
-    return base.fetch(ctx);
+    state.nextRunAt = new Date(ctx.now.getTime() + interval).toISOString();
+    try {
+      return await base.fetch(ctx);
+    } catch (e) {
+      if (!isRateLimited(e)) throw e;
+      const wait = Math.max(RATE_LIMIT_BACKOFF_MS, e.retryAfterMs ?? 0);
+      state.nextRunAt = new Date(ctx.now.getTime() + wait).toISOString();
+      throw new Error(`Workday is refusing requests from this server (HTTP 429), so no further sites were asked; trying again in ${Math.round(wait / 3_600_000)} h`);
+    }
   },
 };

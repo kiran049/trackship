@@ -11,14 +11,20 @@
 //   GET  /api/tracker.csv             download
 //   PUT  /api/tracker.csv             upload (replaces the tracker)
 //   DELETE /api/tracker               delete all of the user's tracker data
+//   GET  /api/ingest/workday          when the last Workday upload was fetched
+//   PUT  /api/ingest/workday          Workday results from `npm run push:workday`
+//                                     (bearer INGEST_UPLOAD_TOKEN; 404 when unset)
 //
 // Everything except /api/me and the sign-in routes needs a session.
 
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import { AuthError, providersFromEnv, randomState, sessionSecret, signSession, verifySession, type ProviderId, type User } from './auth.ts';import { csvToRows, CsvImportError, MAX_ROWS, rowsToCsv, sanitizeRow } from './tracker-model.ts';
 import { createTrackerStore, StorageLimitError } from './tracker-store.ts';
+import { loadCompanies } from '../ingest/sources/ats/common.ts';
+import { readUpload, UploadError, validateUpload, writeUpload } from '../ingest/sources/ats/workday-upload.ts';
 
 export interface ApiOptions {
   env: Record<string, string | undefined>;
@@ -26,6 +32,8 @@ export interface ApiOptions {
   fetch?: typeof fetch;
   now?: () => number;
   log?: (...args: unknown[]) => void;
+  /** Called after a Workday upload is saved, so the site can refresh right away. */
+  onWorkdayUpload?: () => void;
 }
 
 /** Resolves true if it handled the request, false to pass it on. */
@@ -37,6 +45,14 @@ const SESSION_MS = 30 * 86_400_000;
 /** Request bodies: one row is tiny; an upload may carry extra columns we drop. */
 const MAX_ROW_BODY = 16 * 1024;
 const MAX_UPLOAD_BODY = 1024 * 1024;
+const MAX_INGEST_BODY = 4 * 1024 * 1024;
+
+/** Constant-time comparison of a presented token with the configured one. */
+function tokenMatches(presented: string, expected: string): boolean {
+  const a = createHash('sha256').update(presented).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(a, b);
+}
 /** Per account. Generous for a person clicking around; useless for scripted abuse. */
 const RATE_LIMITS = { write: { max: 120, windowMs: 60_000 }, upload: { max: 20, windowMs: 60 * 60_000 } } as const;
 
@@ -203,6 +219,41 @@ export function createApi(opts: ApiOptions): ApiHandler {
     if (path === '/api/me' && method === 'GET') {
       const user = verifySession(cookies(req)[SESSION_COOKIE], secret, now());
       return send(res, 200, { user, providers: [...providers.values()].map((p) => ({ id: p.id, label: p.label })) });
+    }
+
+    // Workday results pushed from the owner's computer. Off (404) unless a token is configured.
+    if (path === '/api/ingest/workday' && (method === 'PUT' || method === 'GET')) {
+      const expected = env.INGEST_UPLOAD_TOKEN;
+      if (!expected || expected.length < 32) throw new HttpError(404, 'Not found.');
+      const presented = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+      if (!tokenMatches(presented, expected)) throw new HttpError(401, 'Bad upload token.');
+      // GET: what the server last received. The push checks this before asking
+      // Workday anything: the server is up, the token works, and whether a fetch is due.
+      if (method === 'GET') {
+        rateLimit('ingest:workday:check', { max: 30, windowMs: 3_600_000 });
+        const saved = readUpload(opts.dataDir);
+        return send(res, 200, { upload: saved && { fetchedAt: saved.fetchedAt, uploadedAt: saved.uploadedAt, listings: saved.listings.length } });
+      }
+      rateLimit('ingest:workday', { max: 12, windowMs: 3_600_000 });
+      let body: unknown;
+      try {
+        body = JSON.parse((await readBody(req, MAX_INGEST_BODY)).toString('utf8'));
+      } catch (e) {
+        if (e instanceof HttpError) throw e;
+        throw new HttpError(400, 'Expected JSON.');
+      }
+      let checked;
+      try {
+        checked = validateUpload(body, loadCompanies(), new Date(now()));
+      } catch (e) {
+        if (e instanceof UploadError) throw new HttpError(400, e.message);
+        throw e;
+      }
+      const { dropped, ...upload } = checked;
+      await writeUpload(opts.dataDir, { ...upload, uploadedAt: new Date(now()).toISOString() });
+      log(`[ingest] Workday upload saved: ${upload.listings.length} listing(s), ${dropped} dropped`);
+      opts.onWorkdayUpload?.();
+      return send(res, 200, { saved: upload.listings.length, dropped, preserved: upload.preservePrefixes.length });
     }
 
     if (path === '/api/tracker' && method === 'GET') {

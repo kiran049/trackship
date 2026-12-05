@@ -28,7 +28,12 @@ export function liveFeed(): AstroIntegration {
         runner = current;
 
         const serveFeed = createFeedHandler({ feedPath: path, isRefreshing: () => current?.status.running ?? false });
-        const api = createApi({ env, dataDir: dataDir(env), log: (...args) => logger.fork('api').info(args.join(' ')) });
+        const api = createApi({
+          env,
+          dataDir: dataDir(env),
+          log: (...args) => logger.fork('api').info(args.join(' ')),
+          onWorkdayUpload: () => current?.runSoon(),
+        });
         server.middlewares.use((req, res, next) => {
           if (req.url?.split('?')[0]?.endsWith('/data/listings.json')) serveFeed(req, res).catch(next);
           else api(req, res).then((handled) => handled || next(), next);

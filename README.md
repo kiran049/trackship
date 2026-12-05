@@ -266,7 +266,28 @@ For **Workday**, `token` is the career site URL as it appears in the browser (a 
 { "name": "NVIDIA", "ats": "workday", "token": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite" }
 ```
 
-27 Workday sites were verified on 2026-11-19 (Dell, Qualcomm, Walmart, Comcast and Expedia need their correct site names before they can be added). Workday runs every `WORKDAY_INTERVAL_HOURS` (default 3); `WORKDAY_FORCE=1 npm run ingest` runs it now.
+27 Workday sites were verified on 2026-11-19 (Dell, Qualcomm, Walmart, Comcast and Expedia need their correct site names before they can be added). Workday runs every `WORKDAY_INTERVAL_HOURS` (default 3); `WORKDAY_FORCE=1 npm run ingest` runs it now. At the first `429 Too Many Requests` it stops asking any further site and waits at least 24 h.
+
+### Workday from your own computer (`npm run push:workday`)
+
+Workday answers 429 to the Railway server's (shared) IP, so production gets Workday data from the owner's Mac instead, on a schedule:
+
+```sh
+npm run schedule:workday             # set up once: this Mac pushes on its own from now on
+npm run schedule:workday -- --remove # stop it
+npm run push:workday                 # or push once by hand (--force: even if one ran recently)
+tail -f ~/Library/Logs/trackship-push-workday.log
+```
+
+The scheduled job is a launchd agent that starts the push every hour while you're logged in. Each run decides for itself whether a Workday fetch is due, so a fetch happens about every 6 hours, counting manual runs and uploads from any other computer. When the Mac was asleep or offline, it catches up within an hour of coming back. Hours with nothing to do end in one log line. Problems that need you (token mismatch, server not set up, Workday blocking your IP) show a macOS notification, once per problem.
+
+Every push checks first that the server is reachable and accepts the token, then fetches one site at a time, identifies itself as trackship.tech, and at the first 429 stops, uploads nothing, and won't contact Workday again for 24 hours. The server checks every upload against the watchlist (company names, ids, and links must belong to the watched Workday sites) before saving it, then refreshes the site within a minute.
+
+Setup, once:
+
+1. `openssl rand -hex 32` and put the result in **both** places as `INGEST_UPLOAD_TOKEN`: your `.env` and Railway's variables.
+2. Set `WORKDAY_MODE=upload` in **both** places: the server stops contacting Workday, and your local `npm run dev` shows the last upload instead of fetching Workday a second time.
+3. `npm run schedule:workday`. Run it again if you move the project folder or reinstall Node.
 
 **Not included, on purpose:** LinkedIn, Indeed and Handshake forbid automated access in their terms, offer no public API for reading postings, and Handshake requires a student login. levels.fyi's robots.txt asks sites that repackage its content not to crawl it. Most postings on those sites come from company career sites anyway, so growing this watchlist is how coverage grows.
 

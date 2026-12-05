@@ -164,3 +164,38 @@ describe('workday failures', () => {
     });
   });
 });
+
+describe('workday rate limiting', () => {
+  it('stops at the first 429, asks no other site, and waits a day', async () => {
+    const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = await mkdtemp(join(tmpdir(), 'wd-429-'));
+    const saved = process.env.COMPANIES_PATH;
+    process.env.COMPANIES_PATH = join(dir, 'companies.json');
+    const others = ['intel', 'micron', 'hp'].map((t) => ({ name: t, ats: 'workday', token: `https://${t}.wd1.myworkdayjobs.com/External` }));
+    await writeFile(process.env.COMPANIES_PATH, JSON.stringify([company, ...others]));
+    const urls: string[] = [];
+    const limited = (async (url: string) => {
+      urls.push(url);
+      return new Response('<html><head><title>Too Many Requests</title><style>body{}</style></head><body>Slow down</body></html>', { status: 429 });
+    }) as unknown as typeof fetch;
+    const state: Record<string, unknown> = {};
+    try {
+      await expect(workday.fetch({ env: {}, state, log: () => {}, fetch: limited, now: NOW })).rejects.toThrow(
+        /refusing requests from this server \(HTTP 429\).*trying again in 24 h/,
+      );
+    } finally {
+      if (saved === undefined) delete process.env.COMPANIES_PATH;
+      else process.env.COMPANIES_PATH = saved;
+      await rm(dir, { recursive: true, force: true });
+    }
+    expect(urls).toHaveLength(1); // nobody after NVIDIA was asked
+    expect(state.nextRunAt).toBe('2026-11-20T12:00:00.000Z');
+  });
+
+  it('can be turned off', () => {
+    expect(workday.enabled({ WORKDAY_ENABLED: '0' })).toMatch(/turned off/);
+    expect(workday.enabled({})).toBe(true);
+  });
+});

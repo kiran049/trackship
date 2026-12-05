@@ -45,6 +45,12 @@ export function atsSource(opts: {
    * board that fails this run keeps its listings open instead of closing them.
    */
   prefixOf?: (company: WatchedCompany) => string;
+  /**
+   * An error that means "stop asking" for the whole provider (e.g. a 429 from
+   * shared infrastructure): the run ends there, no other board is requested,
+   * and the error is thrown so every stored listing is kept as-is.
+   */
+  stopOn?: (error: unknown) => boolean;
   fetchBoard: (ctx: SourceContext, company: WatchedCompany) => Promise<RawListing[]>;
 }): Source {
   return {
@@ -56,10 +62,16 @@ export function atsSource(opts: {
       const companies = loadCompanies().filter((c) => c.ats === opts.id);
       const failed: string[] = [];
       const reasons: string[] = [];
+      let stop: { error: unknown; company: string } | undefined;
       const results = await mapLimit(companies, opts.concurrency ?? 4, async (c) => {
+        if (stop) return [];
         try {
           return await opts.fetchBoard(ctx, c);
         } catch (e) {
+          if (opts.stopOn?.(e)) {
+            stop ??= { error: e, company: c.name };
+            return [];
+          }
           const reason = e instanceof Error ? e.message : String(e);
           failed.push(`${opts.prefixOf?.(c) ?? c.token}:`);
           reasons.push(`${c.name}: ${reason.slice(0, 160)}`);
@@ -67,6 +79,11 @@ export function atsSource(opts: {
           return [];
         }
       });
+      if (stop) {
+        const why = stop.error instanceof Error ? stop.error.message : String(stop.error);
+        ctx.log(`stopped at ${stop.company}: ${why}`);
+        throw stop.error instanceof Error ? stop.error : new Error(why);
+      }
       const listings = results.flat();
       ctx.log(`${companies.length} board(s), ${listings.length} matching internship(s), ${failed.length} failed`);
       // Say why, not just that: this message is what the feed (and the page) shows.

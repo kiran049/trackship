@@ -28,7 +28,7 @@ const runner =
     ? undefined
     : createIngestRunner({ feedPath: FEED_PATH, intervalMs: intervalFromEnv(env), log: (line) => log('[ingest]', line) });
 const serveFeed = createFeedHandler({ feedPath: FEED_PATH, isRefreshing: () => runner?.status.running ?? false });
-const api = createApi({ env, dataDir: dataDir(env), log });
+const api = createApi({ env, dataDir: dataDir(env), log, onWorkdayUpload: () => runner?.runSoon() });
 
 const server = createServer(async (req, res) => {
   const { pathname } = new URL(req.url ?? '/', 'http://localhost');

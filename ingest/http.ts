@@ -1,13 +1,32 @@
-export const USER_AGENT = 'swe-internship-tracker (+https://github.com/)';
+/** Says who we are and where to reach us, on every request we make. */
+export const USER_AGENT = 'swe-internship-tracker (+https://trackship.tech)';
+
+/** Error pages are often full HTML: keep the <title> or the visible text, not the markup. */
+function excerpt(body: string): string {
+  if (!/^\s*</.test(body)) return body.slice(0, 200);
+  const title = body.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1]?.trim();
+  const text = body.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  return (title || text).slice(0, 160);
+}
 
 export class HttpError extends Error {
   constructor(
     public status: number,
     public url: string,
     body: string,
+    /** From a Retry-After header, when the server sent one. */
+    public retryAfterMs?: number,
   ) {
-    super(`HTTP ${status} for ${url}: ${body.slice(0, 200)}`);
+    super(`HTTP ${status} for ${url}: ${excerpt(body)}`);
   }
+}
+
+function retryAfter(res: Response): number | undefined {
+  const h = res.headers.get('retry-after');
+  if (!h) return undefined;
+  const secs = Number(h);
+  const ms = Number.isFinite(secs) ? secs * 1000 : Date.parse(h) - Date.now();
+  return ms > 0 ? ms : undefined;
 }
 
 /** fetch + JSON with a timeout and a couple of retries on 5xx/network errors. */
@@ -26,7 +45,7 @@ export async function fetchJson<T>(
         signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) {
-        const err = new HttpError(res.status, url, await res.text().catch(() => ''));
+        const err = new HttpError(res.status, url, await res.text().catch(() => ''), retryAfter(res));
         if (res.status < 500) throw err; // don't retry 4xx
         lastErr = err;
       } else {

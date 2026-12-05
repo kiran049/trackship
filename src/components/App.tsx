@@ -320,7 +320,8 @@ export default function App({ feedUrl }: { feedUrl: string }) {
                 allLabel="All sources"
                 selected={filters.sources}
                 onChange={(sources) => set({ sources })}
-                options={(feed?.sources ?? []).map((s) => ({
+                // Sources with nothing stored (turned off, not set up, or blocked) aren't useful to filter by.
+                options={(feed?.sources ?? []).filter((s) => s.count > 0).map((s) => ({
                   value: s.id,
                   label: s.label,
                   dot: sourceColor(s.id),
