@@ -128,7 +128,7 @@ async function main(): Promise<number> {
     say(msg);
     return auto ? 0 : 1;
   };
-  /** Something to tell the owner. Under --auto, notifies once per distinct `key`. */
+  /** Something that needs fixing by hand. Under --auto, notifies once per distinct `key`. */
   const problem = async (key: string, msg: string) => {
     console.error(`${time()}${msg}`);
     if (auto && stamp.problem !== key) await notify(msg);

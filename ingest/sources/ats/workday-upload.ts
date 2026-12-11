@@ -1,4 +1,4 @@
-// Workday results uploaded from the site owner's computer (`npm run push:workday`),
+// Workday results uploaded from another computer (`npm run push:workday`),
 // for servers whose IP Workday refuses. The server checks every upload against
 // the watchlist before saving it, and the Workday source in upload mode
 // (WORKDAY_MODE=upload) reads the latest one instead of contacting Workday.

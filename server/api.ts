@@ -221,7 +221,7 @@ export function createApi(opts: ApiOptions): ApiHandler {
       return send(res, 200, { user, providers: [...providers.values()].map((p) => ({ id: p.id, label: p.label })) });
     }
 
-    // Workday results pushed from the owner's computer. Off (404) unless a token is configured.
+    // Workday results pushed by `npm run push:workday`. Off (404) unless a token is configured.
     if (path === '/api/ingest/workday' && (method === 'PUT' || method === 'GET')) {
       const expected = env.INGEST_UPLOAD_TOKEN;
       if (!expected || expected.length < 32) throw new HttpError(404, 'Not found.');
