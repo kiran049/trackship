@@ -215,7 +215,7 @@ export default function App({ feedUrl }: { feedUrl: string }) {
               <path d="M5 7h14M5 12h10M5 17h6" />
             </svg>
           </span>
-          <h1 class="hidden text-[14px] font-semibold tracking-tight sm:block">Internship Tracker</h1>
+          <h1 class="hidden text-[14px] font-semibold tracking-tight sm:block">trackship</h1>
           <nav aria-label="View" class="ml-1 flex items-center gap-0.5 rounded-lg border border-line bg-surface p-0.5 sm:ml-3">
             <TabButton active={tab === 'listings'} onClick={() => setTab('listings')}>
               Listings

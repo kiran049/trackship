@@ -25,7 +25,7 @@ export interface Filters {
 
 export const DEFAULT_FILTERS: Filters = {
   q: '',
-  categories: ['Software'],
+  categories: [],
   sources: [],
   regions: [],
   terms: [],

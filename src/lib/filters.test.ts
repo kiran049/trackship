@@ -33,8 +33,11 @@ const items = index([
 const run = (f: Partial<Filters>, statuses = {}) => applyFilters(items, { ...DEFAULT_FILTERS, ...f }, statuses, NOW).map((l) => l.id);
 
 describe('applyFilters', () => {
-  it('defaults: Software only, closed hidden', () => {
-    expect(run({}).sort()).toEqual(['a', 'c', 'e']);
+  it('defaults: all categories, closed hidden', () => {
+    expect(run({}).sort()).toEqual(['a', 'b', 'c', 'e']);
+  });
+  it('filters by category', () => {
+    expect(run({ categories: ['Software'] }).sort()).toEqual(['a', 'c', 'e']);
   });
   it('search matches all tokens across company/title/location', () => {
     expect(run({ q: 'google mountain' })).toEqual(['a']);
@@ -52,7 +55,7 @@ describe('applyFilters', () => {
     expect(run({ mine: 'saved' }, { c: 'saved' })).toEqual(['c']);
   });
   it('sorts by company', () => {
-    expect(run({ sort: 'company' })).toEqual(['e', 'a', 'c']);
+    expect(run({ sort: 'company' })).toEqual(['e', 'a', 'b', 'c']);
   });
 });
 
@@ -67,10 +70,13 @@ describe('facetCounts', () => {
 describe('URL round trip', () => {
   it('omits defaults and round-trips changes', () => {
     expect(filtersToSearch(DEFAULT_FILTERS)).toBe('');
-    const f: Filters = { ...DEFAULT_FILTERS, q: 'ml', categories: [], regions: ['US', 'Remote'], posted: '3d', hideClosed: false, mine: 'saved' };
+    const f: Filters = { ...DEFAULT_FILTERS, q: 'ml', categories: ['Software'], regions: ['US', 'Remote'], posted: '3d', hideClosed: false, mine: 'saved' };
     const s = filtersToSearch(f);
-    expect(s).toBe('?q=ml&cat=all&region=US,Remote&posted=3d&closed=1&list=saved');
+    expect(s).toBe('?q=ml&cat=Software&region=US,Remote&posted=3d&closed=1&list=saved');
     expect(filtersFromSearch(s)).toEqual(f);
+  });
+  it('still reads cat=all from links shared before all categories became the default', () => {
+    expect(filtersFromSearch('?cat=all').categories).toEqual([]);
   });
 });
 

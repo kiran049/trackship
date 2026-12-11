@@ -334,7 +334,7 @@ Setup, once:
 Astro renders a static shell; one Preact island (about 28 KB of JS) loads `listings.json` and does everything client-side:
 
 - Instant search across company, role and location (all words must match). Press `/` to focus, `Esc` to clear.
-- Filters: category (default **Software**), season, location region (US / Canada / Remote / Other), source, posted within, Saved / Applied / Hidden list, hide closed. Each option shows a live count.
+- Filters: category (default all), season, location region (US / Canada / Remote / Other), source, posted within, Saved / Applied / Hidden list, hide closed. Each option shows a live count.
 - Sort by newest or company A–Z.
 - "New" badge for roles first seen in the last 24h. Source badges link to the original posting.
 - Saved / Applied / Hidden statuses are stored in `localStorage` on your device only. Signed in, Applied also syncs with the Tracker tab (see [Application tracker](#application-tracker)).
