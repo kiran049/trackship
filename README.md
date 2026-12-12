@@ -1,6 +1,6 @@
 # trackship
 
-trackship puts software engineering internships in one list, so you don't have to check five sites.
+trackship compiles multiple CS job boards into one list with a built in tracker, streamlining the internship application process.
 
 Live at **https://trackship.tech**
 
